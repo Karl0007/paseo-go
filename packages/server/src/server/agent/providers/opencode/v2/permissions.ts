@@ -7,11 +7,21 @@ import type {
   AgentSessionConfig,
   AgentStreamEvent,
 } from "../../../agent-sdk-types.js";
+import { splitMultiSelectAnswer } from "../../question-card-answer.js";
+import { isOpenCodeNotFound } from "../http-error.js";
+
+// OpenCode drops a pending request without a reply event when the tool call that asked is
+// interrupted. Paseo resolves its copy the same way OpenCode resolved the original: unanswered.
+const DROPPED: AgentPermissionResponse = {
+  behavior: "deny",
+  message: "OpenCode no longer has this request.",
+};
 
 export class SessionPermissions {
   private readonly pending = new Map<string, AgentPermissionRequest>();
   private readonly permissionOwners = new Map<string, string>();
   private readonly forms = new Map<string, FormInfo>();
+  private readonly replying = new Set<string>();
   constructor(
     private readonly getClient: () => V2Api,
     private readonly id: string,
@@ -33,7 +43,26 @@ export class SessionPermissions {
   list() {
     return [...this.pending.values()];
   }
+  isOwnedBy(requestId: string, sessionID: string) {
+    return (
+      this.forms.get(requestId)?.sessionID === sessionID ||
+      this.permissionOwners.get(requestId) === sessionID
+    );
+  }
   async respondToPermission(requestId: string, response: AgentPermissionResponse) {
+    this.replying.add(requestId);
+    try {
+      await this.reply(requestId, response);
+    } catch (error) {
+      if (!isOpenCodeNotFound(error)) throw error;
+      this.resolvePending(requestId, DROPPED);
+      return;
+    } finally {
+      this.replying.delete(requestId);
+    }
+    this.resolvePending(requestId, response);
+  }
+  private async reply(requestId: string, response: AgentPermissionResponse) {
     const form = this.forms.get(requestId);
     if (form) {
       if (response.behavior === "deny")
@@ -61,15 +90,22 @@ export class SessionPermissions {
         sessionID: this.permissionOwners.get(requestId) ?? this.id,
         requestID: requestId,
         decision: permissionReply(response),
+        ...(response.behavior === "deny" && response.message !== undefined
+          ? { message: response.message }
+          : {}),
       });
     }
-    this.resolvePending(requestId, response);
   }
   async reconcile(sessionID: string) {
     const [permissions, forms] = await Promise.all([
       this.getClient().permission.list({ sessionID }),
       this.getClient().session.form.list({ sessionID }),
     ]);
+    const live = new Set([...permissions, ...forms].map((request) => request.id));
+    for (const id of this.pending.keys()) {
+      if (live.has(id) || this.replying.has(id) || !this.isOwnedBy(id, sessionID)) continue;
+      this.resolvePending(id, DROPPED);
+    }
     for (const request of permissions) {
       if (this.pending.has(request.id)) continue;
       const pending: AgentPermissionRequest = {
@@ -86,7 +122,7 @@ export class SessionPermissions {
       };
       this.pending.set(request.id, pending);
       this.permissionOwners.set(request.id, sessionID);
-      if (!this.config.toolPolicy && this.config.featureValues?.["auto_accept"] === true)
+      if (!this.config.toolPolicy && this.config.providerOptions?.["auto_accept"] === true)
         await this.respondToPermission(request.id, { behavior: "allow" });
       else this.emit({ type: "permission_requested", provider: "opencode", request: pending });
     }
@@ -103,7 +139,7 @@ export class SessionPermissions {
             header: field.title ?? field.key,
             question: field.description ?? field.title ?? field.key,
             options: "options" in field ? field.options : undefined,
-            multiple: field.type === "multiselect",
+            multiSelect: field.type === "multiselect",
             allowOther: "custom" in field && field.custom === true,
           })),
         },
@@ -137,8 +173,8 @@ function formAnswer(field: FormInfo["fields"][number], value: unknown): FormValu
     );
   };
   if (field.type === "multiselect") {
-    if (Array.isArray(value) && value.every((item: unknown) => typeof item === "string"))
-      return value.map(labelValue);
+    const selected = multiSelectAnswer(field, value);
+    if (selected) return selected.map(labelValue);
   } else if (field.type === "string" && typeof value === "string") {
     return labelValue(value);
   } else if (field.type === "boolean") {
@@ -155,4 +191,18 @@ function formAnswer(field: FormInfo["fields"][number], value: unknown): FormValu
       return numeric;
   }
   throw new Error(`Invalid answer for OpenCode question ${field.key}`);
+}
+
+type MultiSelectField = Extract<FormInfo["fields"][number], { type: "multiselect" }>;
+
+function multiSelectAnswer(field: MultiSelectField, value: unknown): string[] | undefined {
+  if (Array.isArray(value) && value.every((item: unknown) => typeof item === "string"))
+    return value;
+  if (typeof value !== "string") return undefined;
+  const { selected, custom } = splitMultiSelectAnswer(
+    value,
+    field.options.map((option) => option.label),
+  );
+  if (custom === null) return selected;
+  return field.custom === true ? [...selected, custom] : undefined;
 }

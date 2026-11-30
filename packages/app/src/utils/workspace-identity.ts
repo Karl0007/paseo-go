@@ -28,10 +28,10 @@ export function normalizeWorkspaceOpaqueId(value: string | null | undefined): st
  * folds locators only. The shape patterns below MUST stay identical to the server's.
  */
 export function normalizeWorkspacePath(value: string | null | undefined): string | null {
-  const trimmed = trimNonEmpty(value);
-  if (!trimmed) {
+  if (typeof value !== "string" || value.trim().length === 0) {
     return null;
   }
+  const trimmed = value.trim();
   if (looksLikeDefiniteWindowsPath(trimmed)) {
     return normalizeWindowsWorkspacePath(trimmed);
   }

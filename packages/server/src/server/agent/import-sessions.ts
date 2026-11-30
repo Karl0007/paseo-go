@@ -85,7 +85,7 @@ export interface ListImportableProviderSessionsInput {
    */
   agentManager: Pick<AgentManager, "listAgents" | "listImportableSessions"> &
     Partial<Pick<AgentManager, "subagentLiveState">>;
-  agentStorage: Pick<AgentStorage, "list">;
+  agentStorage: Pick<AgentStorage, "listAll">;
   providerSnapshotManager: Pick<ProviderSnapshotManager, "getProviderLabel">;
   /** Optional: the resume-chain walk warns when its depth cap truncates a live chain. */
   logger?: Logger;
@@ -366,15 +366,17 @@ async function importProviderSessionNow(
 ): Promise<ImportedProviderSession> {
   const { provider, providerHandleId, labels } = input.request;
 
-  const matchingRecords = await input.agentStorage.listByProviderSession(
+  const currentRecords = await input.agentStorage.listByProviderSession(provider, providerHandleId);
+  const allMatchingRecords = await input.agentStorage.listByProviderSession(
     provider,
     providerHandleId,
+    { includePreviousSessions: true },
   );
-  const activeRecord = matchingRecords.find((record) => !record.archivedAt);
+  const activeRecord = allMatchingRecords.find((record) => !record.archivedAt);
   if (activeRecord) {
     throw new Error(`Provider session is already imported: ${providerHandleId}`);
   }
-  const archivedRecord = matchingRecords.find((record) => record.archivedAt);
+  const archivedRecord = currentRecords.find((record) => record.archivedAt);
   if (archivedRecord?.persistence && archivedRecord.archivedAt) {
     if (!createRealpathAwarePathMatcher(cwd)(archivedRecord.cwd)) {
       throw new Error(`Provider session cwd does not match import cwd: ${providerHandleId}`);
@@ -403,7 +405,7 @@ async function importProviderSessionNow(
       });
       return {
         snapshot,
-        timelineSize: input.agentManager.getTimeline(snapshot.id).length,
+        timelineSize: (await input.agentManager.getTimeline(snapshot.id)).length,
       };
     } catch (error) {
       await rollbackArchivedImport(input, archivedRecord, archivedRecord.archivedAt);
@@ -442,7 +444,7 @@ async function importProviderSessionNow(
 
   return {
     snapshot,
-    timelineSize: input.agentManager.getTimeline(snapshot.id).length,
+    timelineSize: (await input.agentManager.getTimeline(snapshot.id)).length,
   };
 }
 
@@ -476,6 +478,7 @@ async function resolveProviderSessionImportMutationKey(
     await input.agentStorage.listByProviderSession(
       input.request.provider,
       input.request.providerHandleId,
+      { includePreviousSessions: true },
     )
   ).at(0);
   return matchingRecord
@@ -526,12 +529,12 @@ function parseRecentProviderSessionsSince(since: string | undefined): number | n
 
 async function collectImportedProviderSessions(
   agentManager: Pick<AgentManager, "listAgents">,
-  agentStorage: Pick<AgentStorage, "list">,
+  agentStorage: Pick<AgentStorage, "listAll">,
   providerFilter: Set<string> | undefined,
   logger: Logger | undefined,
 ): Promise<Map<string, ExistingAgentFacts>> {
   const index = new Map<string, ExistingAgentFacts>();
-  const records = await agentStorage.list();
+  const records = await agentStorage.listAll();
   // F17-4: an omp resume writes a NEW transcript whose header `parentSession`
   // points at the file it resumed from; the agent handle only tracks the newest
   // file. Walking the chain claims the ancestors too — same conversation,
@@ -605,6 +608,16 @@ async function collectImportedProviderSessions(
       archived: recordById.get(agent.id)?.archivedAt != null,
     });
   }
+  // A switched agent keeps its replaced handles: those transcripts belong to the
+  // same chat, so importing one again would hand the user a duplicate entry.
+  for (const record of records) {
+    for (const previous of record.previousSessions ?? []) {
+      await collect(previous.provider, previous, {
+        agentId: record.id,
+        archived: record.archivedAt != null,
+      });
+    }
+  }
 
   return index;
 }
@@ -627,7 +640,7 @@ function findExistingAgentFacts(
   return index.get(toProviderSessionHandleKey(provider, sessionPathKey(providerHandleId)));
 }
 
-function isMetadataGenerationSession(input: { firstPromptPreview: string | null }): boolean {
+export function isMetadataGenerationSession(input: { firstPromptPreview: string | null }): boolean {
   return (
     input.firstPromptPreview?.trimStart().startsWith(METADATA_GENERATION_PROMPT_PREFIX) ?? false
   );
