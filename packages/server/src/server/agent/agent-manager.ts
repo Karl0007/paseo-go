@@ -133,7 +133,6 @@ import {
   promptHasChatHistoryAttachment,
   renderProviderPromptText,
 } from "./provider-switch/index.js";
-import type { AgentOwner } from "./agent-owner.js";
 import type {
   AgentTimelineFetchOptions,
   AgentTimelineFetchResult,
@@ -919,6 +918,37 @@ function resolveActiveSubagentsPatch(
   return { activeSubagents: next };
 }
 
+/** Rows a failed turn synthesizes between the provider's tail and a read-back. */
+const TIMELINE_DEDUP_TRAILING_ROWS = 2;
+
+/** Per-agent FIFO bound for the transcript-id provenance set. */
+const JOURNAL_ID_MEMORY = 1024;
+
+/** The provider id of a chat-message row; other timeline item kinds have none. */
+function transcriptMessageId(item: AgentTimelineItem): string | undefined {
+  return item.type === "user_message" || item.type === "assistant_message"
+    ? item.messageId
+    : undefined;
+}
+
+/**
+ * Identity of a transcript-mapped message row against a resident timeline row
+ * (R4-01 belt for `dropTimelineTailDuplicates`). Non-message rows never match:
+ * the transcript mapper only emits message rows, and a false duplicate drop
+ * would lose real content. Journal-provenance rows are compared by id in
+ * `dropTimelineTailDuplicates`; this is the content fallback for rows whose
+ * journal id is unknown (streamed rows, id-less providers).
+ */
+function sameTranscriptRow(a: AgentTimelineItem, b: AgentTimelineItem): boolean {
+  if (a.type === "user_message" && b.type === "user_message") {
+    return a.text === b.text;
+  }
+  if (a.type === "assistant_message" && b.type === "assistant_message") {
+    return a.text === b.text;
+  }
+  return false;
+}
+
 interface WriteLabelsResult {
   record: StoredAgentRecord | null;
   live: boolean;
@@ -1287,6 +1317,14 @@ export class AgentManager {
   private readonly providerDefinitions = new Map<AgentProvider, ProviderEnabledFlag>();
   private readonly agents = new Map<string, LiveManagedAgent>();
   private readonly timeline: AgentTimeline;
+  /**
+   * Message ids of rows recorded from the provider transcript itself (watcher
+   * observations). B10-MOUNTNOISE provenance for `dropTimelineTailDuplicates`:
+   * a transcript-sourced row and an observed row share the journal's id space,
+   * so identity is the id. Streamed rows carry a runtime id in a different space
+   * and keep the content fallback. Bounded FIFO per agent.
+   */
+  private readonly journalRowIds = new Map<string, Set<string>>();
   private readonly providerSubagents: ProviderSubagentStore;
   /**
    * Provider children each parent's current runtime reported running. A stored descriptor's status
@@ -6695,6 +6733,7 @@ export class AgentManager {
   private async discardRetainedAgentState(agentId: string): Promise<void> {
     const removed = await this.providerSubagents.deleteParent(agentId);
     this.discardRuntimeState(agentId);
+    this.journalRowIds.delete(agentId);
     // `deleteParent` already drops the history; the explicit delete keeps the rule
     // local to the state this method is named for.
     await this.timeline.delete({ agentId });
@@ -6829,7 +6868,7 @@ export class AgentManager {
     if (!this.registry) {
       return [];
     }
-    const records = await this.registry.list();
+    const records = await this.registry.listAll();
     const candidates: TranscriptWatchCandidate[] = [];
     for (const record of records) {
       if (record.internal || record.archivedAt || !record.persistence) {
@@ -6964,11 +7003,15 @@ export class AgentManager {
     // alone escalates the evidence an earlier observation already recorded —
     // without a fresh change to carry it (the R4 warning must not wait for one).
     this.syncProcessLiveness(live);
-    // The observation commits through the same timeline every other writer uses:
-    // a row whose tool-call/plugin identity the timeline already holds folds into
-    // that row instead of landing twice. The acquire-time detach (R4-01) keeps
-    // paseo's own bytes out of the watcher, so rows arriving here are foreign.
-    const foreign = change.items;
+    // R4-01 belt (the chain itself is broken at acquire: the watcher detaches
+    // and the cursor resets before paseo writes again): a transcript
+    // observation must never re-record rows the resident timeline already
+    // holds. A provider death-flush landing after the release-time baseline, or
+    // a re-emitted byte-identical notification row, both replay rows the
+    // timeline already showed. B10-MOUNTNOISE: journal provenance decides when
+    // the text alone cannot (see `dropTimelineTailDuplicates`).
+    const foreign = await this.dropTimelineTailDuplicates(live.id, change.items);
+    this.rememberJournalRowIds(live.id, foreign);
     if (foreign.length > 0) {
       const result = await this.timeline.append(
         { agentId: live.id },
@@ -7002,10 +7045,18 @@ export class AgentManager {
     // children working between the parent's turns — not a foreign writer.
     // The ownership pair stands (an already-escalated value still decays
     // through the activity bit below); only byte movement may escalate.
+    // R4-33: rows the dedup belt swallowed WHOLE are paseo's own bytes echoing
+    // back (a death-flush of an already-recorded turn), not a foreign message —
+    // the observation advances the cursor but must not arm the sticky external
+    // pending. A change with no visible rows at all (items=[], meta/control
+    // rows) IS foreign evidence (R4-04 posture); only full dedup settles.
+    const settledObservation = change.items.length > 0 && foreign.length === 0;
     const base =
       change.treeOnly && !change.items.length
         ? live.ownership
-        : ownershipOnExternalChange(live.ownership, { baselineBytes: change.baselineBytes });
+        : settledObservation
+          ? ownershipWithTranscriptVisibility(live.ownership, true, change.baselineBytes)
+          : ownershipOnExternalChange(live.ownership, { baselineBytes: change.baselineBytes });
     const pending = ownershipWithExternalActivity(base, change.externalLooksActive);
     // B9-SUBACT: the count is part of the projected payload, so a move of it has
     // to reach subscribers like the ownership pair does. And `settled` has to
@@ -7045,7 +7096,10 @@ export class AgentManager {
       seq: null,
       messageId: null,
     };
-    const foreign = change.items;
+    // R4-01 belt: same tail-alignment as the live path — replayed rows are not
+    // new foreign messages.
+    const foreign = await this.dropTimelineTailDuplicates(change.agentId, change.items);
+    this.rememberJournalRowIds(change.agentId, foreign);
     let commits: readonly TimelineCommit[] = [];
     if (resident && foreign.length > 0) {
       const result = await this.timeline.append(
@@ -7081,8 +7135,14 @@ export class AgentManager {
       externalLooksActive: record.externalLooksActive,
       baselineBytes: record.ownershipBaselineBytes,
     });
+    // R4-33: same posture as the live path — a fully-deduplicated observation
+    // commits the cursor without arming `external`; a no-visible-row change
+    // (meta rows) stays foreign evidence.
+    const settledObservation = change.items.length > 0 && foreign.length === 0;
     const escalated = ownershipWithExternalActivity(
-      ownershipOnExternalChange(restored, { baselineBytes: change.baselineBytes }),
+      settledObservation
+        ? ownershipWithTranscriptVisibility(restored, true, change.baselineBytes)
+        : ownershipOnExternalChange(restored, { baselineBytes: change.baselineBytes }),
       change.externalLooksActive,
     );
     // B9-SUBACT: the tree count is part of the observable set — 3→0 (badge
@@ -7118,6 +7178,71 @@ export class AgentManager {
     await this.requireRegistry().upsert(nextRecord);
     if (!nextRecord.internal) {
       this.dispatchStoredAgentState(nextRecord);
+    }
+  }
+
+  /**
+   * Drop watcher-reported items the resident timeline already holds (R4-01
+   * belt). A provider death-flush lands journal rows AFTER the release-time
+   * baseline is established, and manager-synthesized rows (the turn-failed
+   * notice) sit between the provider's own tail and the read-back — so match
+   * against a tail window, not a strict suffix. Rows the manager recorded from
+   * a transcript share the journal's id space, so identity is the id
+   * (B10-MOUNTNOISE: a foreign resume re-emits byte-identical notification rows
+   * under a new journal id — content-only matching read the foreign copy as an
+   * echo of paseo's own and pinned the session to native). Streamed rows carry
+   * a runtime id in a different space and keep the content fallback. The
+   * accepted trade: a foreign writer re-sending the exact same text AT the
+   * timeline tail is swallowed as a duplicate (row and badge both — R4-33) in
+   * exchange for killing the deterministic full-turn replay.
+   */
+  private async dropTimelineTailDuplicates(
+    agentId: string,
+    items: readonly AgentTimelineItem[],
+  ): Promise<AgentTimelineItem[]> {
+    if (items.length === 0 || (await this.timeline.describe({ agentId })) === null) {
+      return [...items];
+    }
+    const tail = await this.timeline.fetch(
+      { agentId },
+      { direction: "tail", limit: items.length + TIMELINE_DEDUP_TRAILING_ROWS },
+    );
+    const seen = this.journalRowIds.get(agentId);
+    return items.filter(
+      (item) =>
+        !tail.rows.some(({ item: row }) => {
+          const rowId = transcriptMessageId(row);
+          return rowId !== undefined && seen?.has(rowId)
+            ? transcriptMessageId(item) === rowId
+            : sameTranscriptRow(row, item);
+        }),
+    );
+  }
+
+  /**
+   * Remember the journal ids of rows recorded from a transcript observation
+   * (bounded FIFO; only transcript-sourced paths add ids — see
+   * `journalRowIds`).
+   */
+  private rememberJournalRowIds(agentId: string, items: readonly AgentTimelineItem[]): void {
+    for (const item of items) {
+      const id = transcriptMessageId(item);
+      if (id === undefined) {
+        continue;
+      }
+      let ids = this.journalRowIds.get(agentId);
+      if (!ids) {
+        ids = new Set<string>();
+        this.journalRowIds.set(agentId, ids);
+      }
+      if (ids.has(id)) {
+        continue;
+      }
+      ids.add(id);
+      if (ids.size > JOURNAL_ID_MEMORY) {
+        const oldest = ids.values().next();
+        if (!oldest.done) ids.delete(oldest.value);
+      }
     }
   }
 

@@ -132,12 +132,12 @@ function explorerFile(name: string, path = name): ExplorerEntry {
 }
 
 function explorerStateWith(entries: ExplorerEntry[]): AgentFileExplorerState {
+  const directories = new Map<string, { path: string; entries: ExplorerEntry[] }>();
+  directories.set("root", { path: "root", entries });
+  directories.set("sub", { path: "sub", entries: [] });
   return {
-    directories: new Map([
-      ["root", { path: "root", entries }],
-      ["sub", { path: "sub", entries: [] }],
-    ]),
-    files: new Map(),
+    listingGeneration: 0,
+    directories,
     isLoading: false,
     lastError: null,
     pendingRequest: null,

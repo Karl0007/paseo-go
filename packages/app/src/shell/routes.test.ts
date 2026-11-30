@@ -231,7 +231,7 @@ describe("route-name single source ↔ src/app tree (R2-12)", () => {
     // The names the OTHER predicates compare against (visibility/tablet-selection).
     expect(existsAsRoute(`/${HOST_ROOT_ROUTE}`), HOST_ROOT_ROUTE).toBe(true);
     expect(existsAsRoute(`/${HOST_ROOT_ROUTE}/${HOST_WORKSPACE_SEGMENT}`)).toBe(true);
-    for (const official of [OFFICIAL.settings, OFFICIAL.welcome, OFFICIAL.pairScan, "/new"]) {
+    for (const official of [OFFICIAL.settings, OFFICIAL.welcome, "/new"]) {
       expect(existsAsRoute(official), official).toBe(true);
     }
   });

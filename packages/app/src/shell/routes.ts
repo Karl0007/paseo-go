@@ -17,7 +17,7 @@ import type { FilesScreenTab } from "@/shell/files/files-tabs";
 import {
   buildHostWorkspaceOpenRoute,
   buildHostWorkspaceRoute,
-  buildSettingsAddHostRoute,
+  buildSettingsSectionRoute,
 } from "@/utils/host-routes";
 
 /** Root-stack group names (expo-router directory names, no leading slash). */
@@ -123,8 +123,6 @@ export const OFFICIAL = {
   // 全局设置: the official root-stack settings screen (settings/index route).
   settings: "/settings",
   welcome: "/welcome",
-  // 配对扫码 (split-predicates 的 full-bleed 面之一；R2-12 收进单源).
-  pairScan: "/pair-scan",
   // C17 新建对话: the official New Workspace screen (app/new.tsx → NewWorkspaceScreen,
   // 项目/主机/Chat 三选择器 + composer). Object form by ruling — real host ids carry
   // `/` and `:` (`.dev/paseo-home@192.168.31.190:6767`), so expo-router owns the query
@@ -133,5 +131,5 @@ export const OFFICIAL = {
   // 连接新主机: the official add-host intent (settings screen + AddHostMethodModal,
   // direct/SSH/pair-link). Works with hosts already present, unlike /welcome which
   // only offers the connect cards on first run.
-  addHost: (intentId: number) => buildSettingsAddHostRoute(intentId),
+  addHost: () => buildSettingsSectionRoute("hosts"),
 } as const;

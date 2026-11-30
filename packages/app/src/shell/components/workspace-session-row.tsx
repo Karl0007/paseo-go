@@ -11,7 +11,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import * as Haptics from "expo-haptics";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
-import { getProviderIcon } from "@/components/provider-icons";
+import { useProviderIcon } from "@/components/provider-icons";
 import type { AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { ChatRowMenuContent } from "@/shell/components/chat-row-menu";
 import { ChatStatusLight } from "@/shell/components/chat-status-light";
@@ -99,7 +99,7 @@ export function WorkspaceSessionRow({
   const labelParts = [displayTitle];
   if (dimmed) labelParts.push(t("chats.hostStatus.offline"));
 
-  const ProviderIcon = getProviderIcon(agent.provider, agent.serverId);
+  const ProviderIcon = useProviderIcon(agent.provider, agent.serverId);
   return (
     <ContextMenu compactMode="popover">
       <View

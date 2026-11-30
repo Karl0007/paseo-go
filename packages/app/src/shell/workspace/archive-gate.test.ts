@@ -53,6 +53,8 @@ function descriptor(
     status: "done",
     archivingAt: null,
     statusEnteredAt: null,
+    createdAt: null,
+    lastUserMessageAt: null,
     diffStat: null,
     scripts: [],
     ...patch,

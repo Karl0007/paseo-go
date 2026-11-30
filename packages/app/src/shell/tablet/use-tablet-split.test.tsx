@@ -70,7 +70,7 @@ describe("useTabletSplit", () => {
     expect(result.current.active).toBe(true);
   });
 
-  it.each(["/welcome", "/pair-scan"])("keeps %s full-window", (route) => {
+  it.each(["/welcome"])("keeps %s full-window", (route) => {
     pathname.mockReturnValue(route);
     const { result } = renderHook(() => useTabletSplit());
     expect(result.current.active).toBe(false);

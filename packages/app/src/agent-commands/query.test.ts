@@ -106,7 +106,7 @@ describe("agent command query keys", () => {
 
   it("normalizes cwd values so equivalent workspace paths share one draft scope", () => {
     expect(normalizeAgentCommandsCwd("C:\\Users\\Ezekiel Bulver\\project")).toBe(
-      "C:/Users/Ezekiel Bulver/project",
+      "c:/Users/Ezekiel Bulver/project",
     );
     expect(
       draftAgentCommandsQueryKey({

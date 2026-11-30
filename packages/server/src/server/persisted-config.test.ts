@@ -963,8 +963,15 @@ describe("published config schema parity", () => {
           };
         };
       };
+      properties?: {
+        agents?: {
+          additionalProperties?: unknown;
+          properties?: Record<string, unknown>;
+        };
+      };
     };
-    const agents = schema.definitions?.PaseoConfigV1?.properties?.agents;
+    const agents =
+      schema.properties?.agents ?? schema.definitions?.PaseoConfigV1?.properties?.agents;
     expect(agents?.additionalProperties).toBe(false);
     expect(agents?.properties?.["transcriptStatPollIntervalMs"]).toEqual({
       type: "integer",

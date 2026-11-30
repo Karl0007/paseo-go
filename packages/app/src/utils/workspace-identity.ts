@@ -31,11 +31,10 @@ export function normalizeWorkspacePath(value: string | null | undefined): string
   if (typeof value !== "string" || value.trim().length === 0) {
     return null;
   }
-  const trimmed = value.trim();
-  if (looksLikeDefiniteWindowsPath(trimmed)) {
-    return normalizeWindowsWorkspacePath(trimmed);
+  if (looksLikeDefiniteWindowsPath(value)) {
+    return normalizeWindowsWorkspacePath(value);
   }
-  const withUnixSeparators = trimmed.replace(/\\/g, "/");
+  const withUnixSeparators = value.replace(/\\/g, "/");
   if (withUnixSeparators === "/") {
     return withUnixSeparators;
   }

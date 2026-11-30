@@ -12,8 +12,10 @@ import {
   navigateToWorkspace as navigateToWorkspacePure,
   type NavigateToWorkspaceDeps,
 } from "@/stores/navigation-active-workspace-store/navigation";
+import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
 import { resolveNavigateToAgent } from "@/utils/navigate-to-agent/resolve";
 
 function pushRoute(route: string): void {
@@ -23,9 +25,15 @@ function pushRoute(route: string): void {
 function workspaceDeps(): NavigateToWorkspaceDeps {
   return {
     getSessionWorkspaces: (serverId) => useSessionStore.getState().sessions[serverId]?.workspaces,
-    getSessionAgents: (serverId) =>
-      useSessionStore.getState().sessions[serverId]?.agents.values() ?? [],
     isWorkspaceLayoutHydrated: () => useWorkspaceLayoutStore.persist.hasHydrated(),
+    deferOpenTab: (input) => useWorkspaceLayoutStore.getState().deferOpenTab(input),
+    revealTab: revealWorkspaceTab,
+    revealWorkspace: (workspaceKey, surface) => {
+      useWorkspaceLayoutStore.getState().focusWorkspace(workspaceKey);
+      const panels = usePanelStore.getState();
+      if (surface === "sidebar") panels.showMobileAgentList();
+      else panels.showMobileAgent();
+    },
     openTab: (input) => useWorkspaceLayoutStore.getState().openTab(input),
     // The workspace route's useActiveWorkspaceSelection remembers the selection on
     // mount (the official store's remember() is module-private); no-op keeps a

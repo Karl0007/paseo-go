@@ -13,9 +13,11 @@ function workspace(id: string): WorkspaceSummary {
     id,
     name: id,
     workspaceKind: "directory",
+    background: false,
     status: "done",
     currentBranch: null,
     changeRequestNumber: null,
+    statusEnteredAt: null,
   };
 }
 

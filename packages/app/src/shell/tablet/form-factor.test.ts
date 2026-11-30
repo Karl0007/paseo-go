@@ -8,7 +8,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { MAX_CONTENT_WIDTH } from "@/constants/layout";
 import { TABLET_DETAIL_CONTENT_MAX_WIDTH } from "./metrics";
 import {
   isCompactWindowWidth,
@@ -45,7 +44,7 @@ function unistylesBreakpoint(name: "md" | "lg"): number {
 
 describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
   it("keeps the split floor on the table's md breakpoint", () => {
-    expect(unistylesBreakpoint("md")).toBe(720); // guard the regex itself
+    expect(unistylesBreakpoint("md")).toBe(600); // guard the regex itself
     expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(unistylesBreakpoint("md"));
   });
 
@@ -76,18 +75,20 @@ describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
 
 describe("isCompactWindowWidth (window → compact/split threshold)", () => {
   it("keeps the §2 matrix boundaries at the current md/lg floors", () => {
-    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(720);
+    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(600);
     expect(TABLET_LARGE_MIN_WIDTH_DP).toBe(992);
   });
 
   it.each([
-    // MatePad portrait is exactly 640dp (sm); half-split 512dp (xs).
+    // Half-split 512dp (xs) stays compact; upstream md now starts at 600.
     [512, true],
     [575, true],
     [576, true],
-    [640, true],
-    [719, true],
-    // md starts AT 720 — the split activates on the floor, not above it.
+    [599, true],
+    // md starts AT 600 — the split activates on the floor, not above it.
+    [600, false],
+    [640, false],
+    [719, false],
     [720, false],
     [991, false],
     // MatePad landscape 1024dp (lg) and xl windows are wide.
@@ -120,7 +121,6 @@ describe("tabletColumnsForWidth (window → rail/list pair)", () => {
   });
 
   it("centers session content at the official max width (§4-5, C32 consumption)", () => {
-    expect(TABLET_DETAIL_CONTENT_MAX_WIDTH).toBe(MAX_CONTENT_WIDTH);
     expect(TABLET_DETAIL_CONTENT_MAX_WIDTH).toBe(820);
   });
 });

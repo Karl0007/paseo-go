@@ -626,7 +626,7 @@ test("listImportableProviderSessions includeExisting keeps existing rows and mar
       listImportableSessions,
     } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">,
     agentStorage: {
-      list: async () => [
+      listAll: async () => [
         {
           id: "agent-imported",
           provider: "codex",
@@ -647,7 +647,7 @@ test("listImportableProviderSessions includeExisting keeps existing rows and mar
           },
         } as StoredAgentRecord,
       ],
-    } satisfies Pick<AgentStorage, "list">,
+    } satisfies Pick<AgentStorage, "listAll">,
     providerSnapshotManager: { getProviderLabel: () => "Codex" },
   });
 
@@ -685,7 +685,7 @@ test("listImportableProviderSessions existing prefers the active agent over an a
         ]),
     } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">,
     agentStorage: {
-      list: async () => [
+      listAll: async () => [
         {
           id: "agent-old",
           provider: "claude",
@@ -698,7 +698,7 @@ test("listImportableProviderSessions existing prefers the active agent over an a
           persistence: { provider: "claude", sessionId: "shared-handle" },
         } as StoredAgentRecord,
       ],
-    } satisfies Pick<AgentStorage, "list">,
+    } satisfies Pick<AgentStorage, "listAll">,
     providerSnapshotManager: { getProviderLabel: () => "Claude Code" },
   });
 
@@ -743,14 +743,14 @@ test("listImportableProviderSessions claims omp resume-chain ancestors for the e
     listImportableSessions: async () => makeImportableSessionsResult(sessions),
   } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">;
   const agentStorage = {
-    list: async () => [
+    listAll: async () => [
       {
         id: "agent-omp",
         provider: "omp",
         persistence: { provider: "omp", sessionId: "child-id", nativeHandle: childFile },
       } as StoredAgentRecord,
     ],
-  } satisfies Pick<AgentStorage, "list">;
+  } satisfies Pick<AgentStorage, "listAll">;
   const providerSnapshotManager = { getProviderLabel: (provider: string) => provider };
 
   // 默认态：祖先行=同一已管理会话的历史 → 剔除（修复前它漏网=双导入入口）。
@@ -825,7 +825,7 @@ test("listImportableProviderSessions sizes the backfill from the claim index whe
     request: makeRequest({ cwd, providers: ["omp"], limit: 1 }),
     agentManager: { listAgents: () => [], listImportableSessions },
     agentStorage: {
-      list: async () => [
+      listAll: async () => [
         {
           id: "agent-omp",
           provider: "omp",
@@ -877,14 +877,14 @@ test("listImportableProviderSessions survives a resume-chain parent path that re
     listImportableSessions: async () => makeImportableSessionsResult(sessions),
   } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">;
   const agentStorage = {
-    list: async () => [
+    listAll: async () => [
       {
         id: "agent-omp",
         provider: "omp",
         persistence: { provider: "omp", sessionId: "child-id", nativeHandle: childFile },
       } as StoredAgentRecord,
     ],
-  } satisfies Pick<AgentStorage, "list">;
+  } satisfies Pick<AgentStorage, "listAll">;
   const providerSnapshotManager = { getProviderLabel: (provider: string) => provider };
 
   const filtered = await listImportableProviderSessions({
@@ -934,7 +934,7 @@ test("listImportableProviderSessions tolerates a non-string persisted nativeHand
       listImportableSessions: async () => makeImportableSessionsResult(sessions),
     },
     agentStorage: {
-      list: async () => [
+      listAll: async () => [
         {
           id: "agent-omp",
           provider: "omp",
@@ -990,14 +990,14 @@ test.skipIf(process.platform !== "win32")(
       listImportableSessions: async () => makeImportableSessionsResult(sessions),
     } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">;
     const agentStorage = {
-      list: async () => [
+      listAll: async () => [
         {
           id: "agent-omp",
           provider: "omp",
           persistence: { provider: "omp", sessionId: "child-id", nativeHandle: childFile },
         } as StoredAgentRecord,
       ],
-    } satisfies Pick<AgentStorage, "list">;
+    } satisfies Pick<AgentStorage, "listAll">;
     const providerSnapshotManager = { getProviderLabel: (provider: string) => provider };
 
     const filtered = await listImportableProviderSessions({
@@ -1041,7 +1041,7 @@ test("listImportableProviderSessions keeps metadata-generation sessions hidden u
           }),
         ]),
     } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">,
-    agentStorage: { list: async () => [] } satisfies Pick<AgentStorage, "list">,
+    agentStorage: { listAll: async () => [] } satisfies Pick<AgentStorage, "listAll">,
     providerSnapshotManager: { getProviderLabel: () => "Codex" },
   });
 
@@ -1140,7 +1140,7 @@ test("listImportableProviderSessions counts claimedTotal over the full claim ind
     listImportableSessions,
   } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">;
   const agentStorage = {
-    list: async () =>
+    listAll: async () =>
       [
         {
           id: "agent-in-window",
@@ -1160,7 +1160,7 @@ test("listImportableProviderSessions counts claimedTotal over the full claim ind
           persistence: { provider: "omp", sessionId: "child-id", nativeHandle: childFile },
         },
       ] as StoredAgentRecord[],
-  } satisfies Pick<AgentStorage, "list">;
+  } satisfies Pick<AgentStorage, "listAll">;
   const providerSnapshotManager = { getProviderLabel: (provider: string) => provider };
 
   const windowed = await listImportableProviderSessions({
@@ -1241,7 +1241,7 @@ test("listImportableProviderSessions projects a Windows cwd in one spelling with
           }),
         ]),
     } satisfies Pick<AgentManager, "listAgents" | "listImportableSessions">,
-    agentStorage: { list: async () => [] } satisfies Pick<AgentStorage, "list">,
+    agentStorage: { listAll: async () => [] } satisfies Pick<AgentStorage, "listAll">,
     providerSnapshotManager: { getProviderLabel: () => "OMP" },
   });
 
@@ -1718,7 +1718,7 @@ test("listImportableProviderSessions overlays the watcher's live verdict on obse
     );
   const base = {
     request: makeRequest({ limit: 10 }),
-    agentStorage: { list: async () => [] },
+    agentStorage: { listAll: async () => [] },
     providerSnapshotManager: { getProviderLabel: (provider: string) => provider },
   };
 
@@ -1810,7 +1810,7 @@ test("a watcher scan older than the list scan cannot darken a freshly-written ch
 
     const overlaid = await listImportableProviderSessions({
       request: makeRequest({ limit: 10 }),
-      agentStorage: { list: async () => [] },
+      agentStorage: { listAll: async () => [] },
       providerSnapshotManager: { getProviderLabel: (provider: string) => provider },
       agentManager: {
         listAgents: () => [],
@@ -1832,7 +1832,7 @@ test("a watcher scan older than the list scan cannot darken a freshly-written ch
     relapsed.looksActive = false;
     const dark = await listImportableProviderSessions({
       request: makeRequest({ limit: 10 }),
-      agentStorage: { list: async () => [] },
+      agentStorage: { listAll: async () => [] },
       providerSnapshotManager: { getProviderLabel: (provider: string) => provider },
       agentManager: {
         listAgents: () => [],

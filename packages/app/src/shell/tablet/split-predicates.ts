@@ -9,7 +9,7 @@ export type TabletSection = "chats" | "workspace" | "me";
 
 // Onboarding/pairing are not the IM surface — they stay full-window (§3.2).
 // Route names come from the single source (R2-12), never re-spelled here.
-const FULL_BLEED_ROUTES = [OFFICIAL.welcome, OFFICIAL.pairScan] as const;
+const FULL_BLEED_ROUTES = [OFFICIAL.welcome] as const;
 
 export function isFullBleedPathname(pathname: string): boolean {
   // Query/hash stripped: `usePathname` may carry `?open=agent:…`-style suffixes.

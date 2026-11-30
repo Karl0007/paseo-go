@@ -39,7 +39,7 @@ import {
   resolveProvidersToFetch,
 } from "@/components/import-session-sheet-view-model";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
-import { buildSettingsAddHostRoute } from "@/utils/host-routes";
+import { buildSettingsSectionRoute } from "@/utils/host-routes";
 import { useHostProjects } from "@/projects/host-projects";
 import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
@@ -483,7 +483,7 @@ export default function ShellImportScreen() {
   }, []);
   const handleAddHost = useCallback(() => {
     setHostSheetOpen(false);
-    router.push(buildSettingsAddHostRoute(Date.now()));
+    router.push(buildSettingsSectionRoute("hosts"));
   }, []);
   const handleHostSheetClose = useCallback(() => setHostSheetOpen(false), []);
 

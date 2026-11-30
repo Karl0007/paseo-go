@@ -27,7 +27,7 @@ describe("shouldActivateTabletSplit", () => {
 });
 
 describe("isFullBleedPathname", () => {
-  it.each(["/welcome", "/welcome?firstRun=1", "/welcome/x", "/pair-scan", "/pair-scan#cam"])(
+  it.each(["/welcome", "/welcome?firstRun=1", "/welcome/x"])(
     "keeps %s full-window",
     (pathname) => {
       expect(isFullBleedPathname(pathname)).toBe(true);

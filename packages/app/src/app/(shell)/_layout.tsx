@@ -5,7 +5,7 @@ import { ShellSessionHeaderOverlay } from "@/shell/components/shell-session-head
 import { Tabs, useNavigation } from "expo-router";
 import { FolderTree, MessageCircle, User } from "lucide-react-native";
 import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { View, type ColorValue } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useShellWindowCompact } from "@/shell/tablet/form-factor";
@@ -44,16 +44,16 @@ interface ShellTabsProps extends ShellTabTitles {
   inactiveTint: string;
 }
 
-function ChatsTabIcon({ color, size }: { color: string; size: number }) {
-  return <MessageCircle size={size} color={color} />;
+function ChatsTabIcon({ color, size }: { color: ColorValue; size: number }) {
+  return <MessageCircle size={size} color={color as string} />;
 }
 
-function WorkspaceTabIcon({ color, size }: { color: string; size: number }) {
-  return <FolderTree size={size} color={color} />;
+function WorkspaceTabIcon({ color, size }: { color: ColorValue; size: number }) {
+  return <FolderTree size={size} color={color as string} />;
 }
 
-function MeTabIcon({ color, size }: { color: string; size: number }) {
-  return <User size={size} color={color} />;
+function MeTabIcon({ color, size }: { color: ColorValue; size: number }) {
+  return <User size={size} color={color as string} />;
 }
 
 function ShellTabsBase({

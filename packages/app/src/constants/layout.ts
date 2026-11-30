@@ -63,7 +63,7 @@ export function isCompactBreakpoint(breakpoint: string | undefined): boolean {
  * diverge under Android ≤10 free-form multi-window — there the window face is
  * the rotation-correct one, deliberately chosen.
  */
-const COMPACT_FORM_FACTOR_MAX_WIDTH = 720;
+const COMPACT_FORM_FACTOR_MAX_WIDTH = 600;
 
 export function useIsCompactFormFactor(): boolean {
   const { width } = useWindowDimensions();

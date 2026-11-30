@@ -27,9 +27,11 @@ function workspace(
     id,
     name,
     workspaceKind: "directory",
+    background: false,
     status: "done",
     currentBranch: null,
     changeRequestNumber: null,
+    statusEnteredAt: null,
     ...overrides,
   };
 }

@@ -506,7 +506,7 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
   );
   const handleNewProject = useCallback(() => openAddProject(), [openAddProject]);
   const handleConnectHost = useCallback(
-    () => router.push(OFFICIAL.addHost(Date.now()) as Href),
+    () => router.push(OFFICIAL.addHost() as Href),
     [],
   );
   const handleSearchOpen = useCallback(() => setSearchActive(true), []);

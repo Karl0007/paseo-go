@@ -415,7 +415,7 @@ async function selectOmpChain(
   parentIds: ReadonlySet<string>,
   activeEntryId?: string,
 ): Promise<OmpEntryLocation[]> {
-  const current =
+  let current =
     (activeEntryId ? byId.get(activeEntryId) : undefined) ??
     (await selectActiveOmpLeaf(locations, parentIds)) ??
     locations.at(-1);
@@ -506,23 +506,53 @@ async function selectActiveOmpLeaf(
   locations: readonly OmpEntryLocation[],
   parentIds: ReadonlySet<string>,
 ): Promise<OmpEntryLocation | undefined> {
+  const byId = new Map<string, OmpEntryLocation>();
   const indexById = new Map<string, number>();
-  locations.forEach((location, index) => indexById.set(location.id, index));
-  // chainVisibleIndex[i] = file index of the newest visible entry on the chain
-  // ending at entry i (inclusive). Parents are appended before children, so a
-  // single forward pass suffices.
-  const chainVisibleIndex: number[] = Array.from({ length: locations.length }, () => -1);
+  locations.forEach((location, index) => {
+    byId.set(location.id, location);
+    indexById.set(location.id, index);
+  });
+
+  // A leaf's chain may be appended out of order (a child can precede its parent
+  // in the journal), so resolve the newest visible index by following parentIds,
+  // memoizing each resolved node.
+  const visibleIndexById = new Map<string, number>();
+  const visiting = new Set<string>();
+  const chainVisibleIndex = (leaf: OmpEntryLocation): number => {
+    const path: OmpEntryLocation[] = [];
+    let current: OmpEntryLocation | undefined = leaf;
+    let inherited = -1;
+    while (current) {
+      const cached = visibleIndexById.get(current.id);
+      if (cached !== undefined) {
+        inherited = cached;
+        break;
+      }
+      if (visiting.has(current.id)) break;
+      visiting.add(current.id);
+      path.push(current);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+    let best = inherited;
+    for (let index = path.length - 1; index >= 0; index--) {
+      const node = path[index]!;
+      const visibleIndex = node.visible ? (indexById.get(node.id) ?? -1) : -1;
+      best = Math.max(best, visibleIndex);
+      visibleIndexById.set(node.id, best);
+      visiting.delete(node.id);
+    }
+    return visibleIndexById.get(leaf.id) ?? -1;
+  };
+
   let bestLeaf: OmpEntryLocation | undefined;
   let bestVisibleIndex = -1;
-  for (let index = 0; index < locations.length; index += 1) {
+  for (let index = locations.length - 1; index >= 0; index--) {
     const location = locations[index]!;
-    const parentIndex = location.parentId ? indexById.get(location.parentId) : undefined;
-    const inherited =
-      parentIndex !== undefined && parentIndex < index ? chainVisibleIndex[parentIndex]! : -1;
-    chainVisibleIndex[index] = location.visible ? index : inherited;
     if (parentIds.has(location.id)) continue;
-    if (chainVisibleIndex[index]! >= bestVisibleIndex) {
-      bestVisibleIndex = chainVisibleIndex[index]!;
+    bestLeaf ??= location;
+    const visibleIndex = chainVisibleIndex(location);
+    if (visibleIndex > bestVisibleIndex) {
+      bestVisibleIndex = visibleIndex;
       bestLeaf = location;
     }
     if (index % 256 === 0) await setImmediate();

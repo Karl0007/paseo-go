@@ -526,7 +526,7 @@ export class TranscriptWatchService {
       const eligible = new Set<string>();
       const undiscovered: TranscriptWatchCandidate[] = [];
       for (const candidate of candidates) {
-        if (Date.now() - candidate.updatedAtMs > WATCH_RETENTION_MS) {
+        if (Date.now() - (await this.candidateActivityMs(candidate)) > WATCH_RETENTION_MS) {
           continue;
         }
         eligible.add(candidate.agentId);
@@ -561,6 +561,32 @@ export class TranscriptWatchService {
       }
     } catch (error) {
       this.logger.warn({ err: error }, "Transcript watch sweep failed");
+    }
+  }
+
+  /**
+   * The activity instant {@link WATCH_RETENTION_MS} measures. A stored record's
+   * `updatedAt` is DAEMON activity: an external writer never touches it, so a
+   * record can be months old while the session is being continued in a terminal
+   * right now. When the stored timestamp has aged out, the provider handle — for
+   * the file-backed providers (omp/pi, codex) a real transcript path — still
+   * answers with the truth; a handle that cannot be stat'd (opencode's shared
+   * database, a claude handle with no path) keeps the conservative stored
+   * timestamp. One stat per aged record per sweep, never a full read.
+   */
+  private async candidateActivityMs(candidate: TranscriptWatchCandidate): Promise<number> {
+    if (Date.now() - candidate.updatedAtMs <= WATCH_RETENTION_MS) {
+      return candidate.updatedAtMs;
+    }
+    const handle = candidate.persistence?.nativeHandle;
+    if (typeof handle !== "string") {
+      return candidate.updatedAtMs;
+    }
+    try {
+      const info = await stat(handle);
+      return Math.max(candidate.updatedAtMs, info.mtimeMs);
+    } catch {
+      return candidate.updatedAtMs;
     }
   }
 

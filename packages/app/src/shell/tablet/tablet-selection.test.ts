@@ -14,7 +14,6 @@ describe("sessionServerIdForPathname", () => {
     "/commands/edit",
     "/rename",
     "/welcome",
-    "/pair-scan",
     "/new",
     "/settings",
     // Near-misses that must NOT select:

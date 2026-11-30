@@ -94,7 +94,7 @@ function FileCard({
       </View>
       <Button
         variant="default"
-        size="lg"
+        
         onPress={onDownload}
         testID={`${testID}-download`}
         style={styles.cardButton}
@@ -104,7 +104,7 @@ function FileCard({
       </Button>
       <Button
         variant="outline"
-        size="lg"
+        
         onPress={onShare}
         testID={`${testID}-share`}
         style={styles.cardButton}

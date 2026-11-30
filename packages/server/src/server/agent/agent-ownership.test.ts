@@ -397,9 +397,9 @@ describe("AgentManager ownership accounting", () => {
       appendFileSync(transcript, claudeLine("assistant", mount, "m2"));
       await manager.sweepTranscriptWatch();
       await manager.flush();
-      const mountRows = manager
-        .getTimeline(agent.id)
-        .filter((item) => item.type === "assistant_message" && item.text === mount);
+      const mountRows = (await manager.getTimeline(agent.id)).filter(
+        (item) => item.type === "assistant_message" && item.text === mount,
+      );
       expect(mountRows).toHaveLength(2);
 
       // Control: a true replay (same journal id re-read) is still swallowed.
@@ -407,9 +407,9 @@ describe("AgentManager ownership accounting", () => {
       await manager.sweepTranscriptWatch();
       await manager.flush();
       expect(
-        manager
-          .getTimeline(agent.id)
-          .filter((item) => item.type === "assistant_message" && item.text === mount),
+        (await manager.getTimeline(agent.id)).filter(
+          (item) => item.type === "assistant_message" && item.text === mount,
+        ),
       ).toHaveLength(2);
     } finally {
       unsubscribe();
@@ -483,7 +483,7 @@ describe("AgentManager ownership accounting", () => {
         // not blink to 未知 while a turn is running.
         origin: "launch",
       });
-      expect(buildStoredAgentPayload(record!, ["claude"])).toMatchObject({
+      expect(buildStoredAgentPayload(record!, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
         ownership: "external",
         lastMessagePreview: "continued at the desk",
         origin: "launch",
@@ -552,23 +552,23 @@ describe("agentOrigin projection (B6-OWN-HEAL birth axis)", () => {
   it("answers launch for a record the import screen never stamped", () => {
     // The F19 case: pre-B4 records carry no ownership observation, which is why the
     // pill used to have nothing to say. Birth is the fact that always answers.
-    expect(buildStoredAgentPayload(storedWithLabels({}), ["claude"]).origin).toBe("launch");
+    expect(buildStoredAgentPayload(storedWithLabels({}), ["claude"], (_provider, own) => own ?? {}).origin).toBe("launch");
   });
 
   it("answers import for a session the import screen adopted", () => {
     const imported = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "true" });
-    expect(buildStoredAgentPayload(imported, ["claude"]).origin).toBe("import");
+    expect(buildStoredAgentPayload(imported, ["claude"], (_provider, own) => own ?? {}).origin).toBe("import");
   });
 
   it("reads the stamp, not a lookalike value", () => {
     // `isImportedProviderSession` is literal "true"; anything else stays launch.
     const forged = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "TRUE" });
-    expect(buildStoredAgentPayload(forged, ["claude"]).origin).toBe("launch");
+    expect(buildStoredAgentPayload(forged, ["claude"], (_provider, own) => own ?? {}).origin).toBe("launch");
   });
 
   it("carries the axis through the list projection (MCP list_agents parity)", () => {
     const imported = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "true" });
-    const payload = buildStoredAgentPayload(imported, ["claude"]);
+    const payload = buildStoredAgentPayload(imported, ["claude"], (_provider, own) => own ?? {});
     expect(toAgentListItemPayload(payload).origin).toBe("import");
   });
 });
@@ -723,11 +723,9 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
       await harness.manager.sweepTranscriptWatch();
       await harness.manager.flush();
 
-      const retryRows = harness.manager
-        .getTimeline(agent.id)
-        .filter(
-          (item) => item.type === "user_message" && item.text === "retry — Emit a turn failure",
-        );
+      const retryRows = (await harness.manager.getTimeline(agent.id)).filter(
+        (item) => item.type === "user_message" && item.text === "retry — Emit a turn failure",
+      );
       expect(retryRows).toHaveLength(1);
 
       await harness.manager.closeAgent(agent.id);
@@ -849,9 +847,9 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
       await harness.manager.sweepTranscriptWatch();
       await harness.manager.flush();
       expect(
-        harness.manager
-          .getTimeline(agent.id)
-          .filter((item) => item.type === "user_message" && item.text === "Emit a turn failure"),
+        (await harness.manager.getTimeline(agent.id)).filter(
+          (item) => item.type === "user_message" && item.text === "Emit a turn failure",
+        ),
       ).toHaveLength(1);
 
       await harness.manager.closeAgent(agent.id);
@@ -1275,7 +1273,7 @@ describe("AgentManager subagent-tree contagion (B9-SUBACT)", () => {
       expect(stored?.updatedAt).toBe(record.updatedAt);
 
       // The badge input reaches the wire payload the shell reads.
-      expect(buildStoredAgentPayload(stored!, ["omp"]).activeSubagents).toBe(1);
+      expect(buildStoredAgentPayload(stored!, ["omp"], (_provider, own) => own ?? {}).activeSubagents).toBe(1);
 
       // The import overlay answers live for the observed child, and stays out
       // of everything else (the parent row keeps its own scan estimate).

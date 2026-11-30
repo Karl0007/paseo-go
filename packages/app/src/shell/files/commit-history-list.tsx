@@ -13,7 +13,7 @@ import Svg, { Circle, Line, Path, Polygon } from "react-native-svg";
 import { useTranslation } from "react-i18next";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { Button } from "@/components/ui/button";
-import { useCompactTimeAgo } from "@/hooks/use-compact-time-ago";
+import { useCompactTimeAgo } from "@/hooks/use-time-ago";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import type { Theme } from "@/styles/theme";
 import {

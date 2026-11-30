@@ -30,7 +30,11 @@ import { CreationClient } from "./creation/index.js";
 import type { CreationSnapshot } from "@getpaseo/protocol/messages";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import type { z } from "zod";
-import type { SessionEventSubscription, WSOutboundMessage } from "@getpaseo/protocol/messages";
+import type {
+  SessionEventSubscription,
+  WSOutboundMessage,
+  WorkspaceContentSearchResponse,
+} from "@getpaseo/protocol/messages";
 import type { WirePath } from "@getpaseo/protocol/validation/unknown-variants";
 import type { LocalSpeechModel } from "@getpaseo/protocol/speech/rpc-schemas";
 import { CLIENT_CAPS, type ClientCapability } from "@getpaseo/protocol/client-capabilities";
@@ -5874,6 +5878,25 @@ export class DaemonClientCore {
       responseType: "directory_suggestions_response",
       // Home-tree scans on large home dirs can take several seconds; don't cut
       // the suggestion request off early (it would surface as an empty list).
+    });
+  }
+
+  // COMPAT(Paseo Go KI-6): pure-add method for workspace.content_search.request.
+  // Older daemons answer rpc_error{requestType}; callers degrade to no content search.
+  async searchWorkspaceContent(
+    options: { cwd: string; query: string; limit?: number },
+    requestId?: string,
+  ): Promise<WorkspaceContentSearchResponse["payload"]> {
+    return this.sendCorrelatedSessionRequest({
+      requestId,
+      message: {
+        type: "workspace.content_search.request",
+        cwd: options.cwd,
+        query: options.query,
+        limit: options.limit,
+      },
+      responseType: "workspace.content_search.response",
+      timeout: 15_000,
     });
   }
 

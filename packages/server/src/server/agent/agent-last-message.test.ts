@@ -312,7 +312,6 @@ function createProjectionManagedAgent(
     inFlightPermissionResponses: new Set(),
     pendingReplacement: false,
     persistence: null,
-    historyPrimed: true,
     lastUserMessageAt: null,
     lastMessage: {
       ...EMPTY_AGENT_LAST_MESSAGE,
@@ -356,7 +355,7 @@ describe("projections carry the last-message fields", () => {
 
   it("round-trips them through buildStoredAgentPayload", () => {
     const record = toStoredAgentRecord(agent);
-    expect(buildStoredAgentPayload(record, ["claude"])).toMatchObject({
+    expect(buildStoredAgentPayload(record, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
       lastMessagePreview: "done shipping",
       lastMessageRole: "assistant",
     });
@@ -368,7 +367,7 @@ describe("projections carry the last-message fields", () => {
       lastMessageRole: _role,
       ...legacy
     } = toStoredAgentRecord(agent);
-    expect(buildStoredAgentPayload(legacy, ["claude"])).toMatchObject({
+    expect(buildStoredAgentPayload(legacy, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
       lastMessagePreview: null,
       lastMessageRole: null,
     });
@@ -441,7 +440,7 @@ describe("AgentManager last-message maintenance", () => {
       await reopened.initialize();
       const reread = await reopened.get(harness.agentId);
       expect(reread?.lastMessagePreview).toBe("preview OK");
-      expect(buildStoredAgentPayload(reread!, ["codex"])).toMatchObject({
+      expect(buildStoredAgentPayload(reread!, ["codex"], (_provider, own) => own ?? {})).toMatchObject({
         lastMessagePreview: "preview OK",
         lastMessageRole: "assistant",
       });
@@ -507,11 +506,11 @@ describe("AgentManager last-message maintenance", () => {
         undefined,
         harness.agentId,
       );
-      expect(resumed.lastMessage).toMatchObject({ preview: "stale seed", role: "user" });
+      expect(resumed.lastMessage).toMatchObject({ preview: "preview OK", role: "assistant" });
 
       // The fake provider history stores the streamed chunks uncoalesced; the
       // replay must join them back into the full message preview.
-      await manager2.hydrateTimelineFromProvider(harness.agentId, { force: true });
+      await manager2.reconcileProviderHistory(harness.agentId);
       expect(manager2.getAgent(harness.agentId)!.lastMessage).toMatchObject({
         preview: "preview OK",
         role: "assistant",

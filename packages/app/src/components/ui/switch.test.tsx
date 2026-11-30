@@ -40,6 +40,7 @@ vi.mock("react-native", () => ({
   Platform: {
     select: (values: Record<string, unknown>) => values.web ?? values.default,
   },
+  useWindowDimensions: () => ({ width: 1024, height: 768 }),
   Pressable: ({
     "aria-checked": ariaChecked,
     accessibilityLabel,
