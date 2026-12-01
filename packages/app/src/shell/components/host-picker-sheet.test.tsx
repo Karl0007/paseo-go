@@ -27,8 +27,8 @@ vi.mock("@/hooks/use-is-local-daemon", () => ({
 }));
 
 // The status dot rides the host runtime store; the sheet only needs its identity.
-vi.mock("@/components/hosts/host-picker", () => ({
-  HostStatusDotSlot: ({ serverId }: { serverId: string }) =>
+vi.mock("@/components/host-status-dot", () => ({
+  HostStatusDot: ({ serverId }: { serverId: string }) =>
     React.createElement("span", { "data-testid": `dot-${serverId}` }),
 }));
 

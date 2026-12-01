@@ -2,7 +2,7 @@
 // 官方 useHostChooser 的单主机静默自动选中捷径），列表末尾恒有「添加主机」行——
 // 单主机态下这行是本屏唯一的加机入口。呈现复用官方菜单引擎的 sheet 形态
 // （同 command-workspace-picker：受控 open + 隐藏 trigger，由屏拥有开关；勿自造 Modal）。
-// 行序复用官方 orderHostsLocalFirst；leading 复用官方 HostStatusDotSlot。
+// 行序复用官方 orderHostsLocalFirst；leading 复用官方 HostStatusDot。
 import { useCallback, useMemo, type ReactElement } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { HostStatusDotSlot } from "@/components/hosts/host-picker";
+import { HostStatusDot } from "@/components/host-status-dot";
 import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { orderHostsLocalFirst, type HostProfile } from "@/types/host-connection";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
@@ -28,7 +28,7 @@ function addHostLeading(): ReactElement {
 }
 
 function hostLeading(serverId: string): ReactElement {
-  return <HostStatusDotSlot serverId={serverId} />;
+  return <HostStatusDot serverId={serverId} />;
 }
 
 // Stable-handler rows (chat-row-menu pattern): the engine takes selection through

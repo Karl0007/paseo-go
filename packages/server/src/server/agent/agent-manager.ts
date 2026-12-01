@@ -3673,8 +3673,9 @@ export class AgentManager {
     if (!this.registry) {
       throw new Error("Agent storage is not configured");
     }
+    const registry = this.registry;
 
-    await this.registry.applySnapshot(agent, {
+    await registry.applySnapshot(agent, {
       internal: agent.internal,
     });
     const stored = await this.registry.get(agentId);
@@ -3691,6 +3692,15 @@ export class AgentManager {
     this.paseoToolPolicies.delete(agentId);
 
     await this.cascadeArchiveChildren(archivedRecord);
+
+    // A close snapshot queued before markRecordArchived can land after it and
+    // write the pre-archive record. Settle the queue, then re-assert the stamp.
+    await registry.flush();
+    const settled = await registry.get(agentId);
+    if (settled && settled.archivedAt !== archivedAt) {
+      await registry.upsert({ ...settled, archivedAt });
+      await registry.flush();
+    }
 
     return { archivedAt };
   }
@@ -4393,6 +4403,15 @@ export class AgentManager {
 
     await this.fireAgentArchived(agentId);
     await this.cascadeArchiveChildren(nextRecord);
+
+    // Same close-vs-archive ordering as archiveAgentUnlocked: settle pending
+    // snapshots and make the archived stamp the last write.
+    await registry.flush();
+    const settled = await registry.get(agentId);
+    if (settled && settled.archivedAt !== archivedAt) {
+      await registry.upsert({ ...settled, archivedAt });
+      await registry.flush();
+    }
 
     return nextRecord;
   }
