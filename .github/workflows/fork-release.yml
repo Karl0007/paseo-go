@@ -201,6 +201,7 @@ jobs:
           G=packages/app/android/app/build.gradle
           grep -q "PASEO_GO_SIGNING" "$G" || cat >> "$G" <<'KSPATCH'
 
+          // PASEO_GO_SIGNING: CI marker; keep in sync with build-release-wsl.sh phase0.
           // Paseo Go formal signing (CI inject; mirrors build-release-wsl.sh phase0).
           if (file("keystore.properties").exists()) {
               def ksProps = new Properties()
