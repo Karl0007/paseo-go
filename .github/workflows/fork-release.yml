@@ -352,6 +352,8 @@ jobs:
           {
             echo "# Paseo Go ${VERSION}"
             echo
+            echo "Paseo Go ${TAG} — **modified build of [getpaseo/paseo](https://github.com/getpaseo/paseo)** (Apache-2.0). Fork changes are additive; shell docs live in \`paseo-go/\` (entry point: \`paseo-go/README.md\`)."
+            echo
             echo "**产物直链清单（latest pointer — 本 release 即最新成品包）**"
             echo
             echo "| 产物 | 安装/使用 | sha256 |"

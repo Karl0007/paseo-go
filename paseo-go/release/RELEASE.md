@@ -1,3 +1,10 @@
+# Paseo Go v0.18.2-go.1 落档（upstream e06218e9f，2026-12-02）
+
+- 首个 0.18.2 线：合并 `upstream/main` `e06218e9f`（v0.18.2 + 52 commits），Expo 57 / RN 0.86。
+- tag `v0.18.2-go.1` @ `73addb1a4`；GitHub Actions run `46767508080` success；release 21 资产（APK + CLI win/linux + desktop win/linux + SHA256SUMS + latest）。
+- APK sha256=`c4e6d827e922d01193bc0c0e30d3ce233f2c3b02fc33624194458018d02fab5b`；正式 Paseo Go keystore（go.16 及以前为 debug 签名，换装需卸载重装一次）。
+- 生产 daemon / 平板未换装；部署待执行。
+
 # Paseo Go v0.10.2-go.16 落档（F36+F37/F37-v2 线，2026-10-07）
 
 - 内容=**F36**（server：持有态会话的自家子代理树不再误判外部）+**F37/F37-v2**（client：打开导入会话零弹窗、只读直见最新；分叉警告收敛到发送守卫与手动刷新确认）。基线 `94f3fa88a`；VERSION=`6e3bf8988`；文档 `b27599805`。
