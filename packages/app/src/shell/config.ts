@@ -20,7 +20,7 @@ export const SHELL_VERSION = "0.3.0";
  * is the fallback for unstamped bundles — bump it alongside the release ritual
  * (paseo-go BUILD.md §7) so dev builds compare against the last known good line.
  */
-export const SHELL_GO_VERSION = process.env.EXPO_PUBLIC_PASEO_GO_VERSION ?? "0.10.2-go.0";
+export const SHELL_GO_VERSION = process.env.EXPO_PUBLIC_PASEO_GO_VERSION ?? "0.18.2-go.0";
 
 /**
  * Bundle-time default for shell mode. Metro inlines `EXPO_PUBLIC_*` vars at bundle

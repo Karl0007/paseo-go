@@ -39,7 +39,7 @@ concurrency:
 env:
   SOURCE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
   # upstream commit this fork line is built on (关于页 stamp; BUILD.md seam note)
-  PASEO_GO_UPSTREAM_SHA: "919c737c"
+  PASEO_GO_UPSTREAM_SHA: "e06218e9f"
 
 jobs:
   meta:
@@ -134,7 +134,7 @@ jobs:
       PASEO_GO: "1"
       EXPO_PUBLIC_PASEO_GO_SHELL: "1"
       ENTRY_FILE: packages/app/index.ts
-      EXPO_PUBLIC_PASEO_GO_UPSTREAM: "919c737c"
+      EXPO_PUBLIC_PASEO_GO_UPSTREAM: "e06218e9f"
       # M4 slice 2: shell update checker compares this baked go-line version
       # against the Releases feed (packages/app/src/shell/config.ts).
       EXPO_PUBLIC_PASEO_GO_VERSION: ${{ needs.meta.outputs.version }}
