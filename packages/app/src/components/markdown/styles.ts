@@ -100,6 +100,8 @@ export function createMarkdownStyles(
         checkmarkColor: theme.colors.accentForeground,
         borderColor: theme.colors.foregroundMuted,
       },
+      math: { ...paragraph, color: muted ? theme.colors.foregroundMuted : theme.colors.foreground },
+      inlineMath: { color: muted ? theme.colors.foregroundMuted : theme.colors.foreground },
       inlineImage: { size: paragraph.lineHeight },
       image: { ...block, height: 320, resizeMode: "contain", borderRadius: 8 },
       thematicBreak: { ...block, color: theme.colors.border, height: 1 },
