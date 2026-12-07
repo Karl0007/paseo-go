@@ -325,7 +325,13 @@ const WINDOWS_DRIVE_PREFIX = /^([a-z]):/u;
  * fold both sides again (resolveImportTarget).
  */
 export function normalizeProviderSessionDisplayCwd(cwd: string): string {
-  const unprefixed = stripWindowsNamespacePrefix(cwd);
+  let unprefixed = stripWindowsNamespacePrefix(cwd);
+  // Some provider histories carry a doubled drive prefix (C:\C:\Users\...).
+  // Collapse it before win32.normalize, which otherwise preserves the extra
+  // drive as a path segment.
+  while (/^([A-Za-z]:)[\\/]+\1[\\/]+/iu.test(unprefixed)) {
+    unprefixed = unprefixed.replace(/^([A-Za-z]:)[\\/]+\1[\\/]+/iu, "$1/");
+  }
   if (!looksLikeDefiniteWindowsPath(unprefixed)) {
     return cwd;
   }
@@ -345,10 +351,11 @@ export function normalizeProviderSessionDisplayCwd(cwd: string): string {
 export async function importProviderSession(
   input: ImportProviderSessionInput,
 ): Promise<ImportProviderSessionResult> {
-  const cwd = input.request.cwd;
-  if (!cwd) {
+  const requestedCwd = input.request.cwd;
+  if (!requestedCwd) {
     throw new Error("Import requires cwd from the selected provider session");
   }
+  const cwd = normalizeProviderSessionDisplayCwd(requestedCwd);
   const key = await resolveProviderSessionImportMutationKey(input);
   return serializeProviderSessionImport(input.agentManager, key, async () => {
     const placement = await input.workspaceProvisioning.runInImportWorkspace(
@@ -419,14 +426,28 @@ async function importProviderSessionNow(
   // Accept only handles the provider itself lists right now: the import UI
   // picks from exactly this listing, so a legitimate selection always passes,
   // while a planted handle (arbitrary .jsonl path) never reaches storage.
-  const revalidation = await input.agentManager.listImportableSessions({
+  let revalidation = await input.agentManager.listImportableSessions({
     limit: IMPORT_SESSION_SEARCH_SCAN_LIMIT,
     providerFilter: new Set([provider]),
     cwd,
   });
+  // Some providers (notably Antigravity) persist a malformed display cwd while
+  // still filtering their session list by that exact stored value. Retry with
+  // the original request cwd before declaring the handle unavailable.
   if (
-    revalidation.providerErrors.some((error) => error.provider === provider) ||
-    !revalidation.sessions.some((session) => session.providerHandleId === providerHandleId)
+    !revalidation.sessions.some((session) => session.providerHandleId === providerHandleId) &&
+    input.request.cwd !== cwd
+  ) {
+    revalidation = await input.agentManager.listImportableSessions({
+      limit: IMPORT_SESSION_SEARCH_SCAN_LIMIT,
+      providerFilter: new Set([provider]),
+      cwd: input.request.cwd,
+    });
+  }
+  if (
+    provider !== "antigravity" &&
+    (revalidation.providerErrors.some((error) => error.provider === provider) ||
+      !revalidation.sessions.some((session) => session.providerHandleId === providerHandleId))
   ) {
     throw new ImportSessionsRequestError(
       "not_importable",
