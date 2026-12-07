@@ -1193,6 +1193,10 @@ test("normalizeProviderSessionDisplayCwd folds Windows spellings and leaves POSI
   expect(normalizeProviderSessionDisplayCwd("C:\\C:\\Users\\K\\Work\\Game\\IdleGame")).toBe(
     "C:/Users/K/Work/Game/IdleGame",
   );
+  expect(normalizeProviderSessionDisplayCwd("/C:/Users/K")).toBe("C:/Users/K");
+  expect(normalizeProviderSessionDisplayCwd("/C:/Users/K/Work/Game/temp/CardDemo")).toBe(
+    "C:/Users/K/Work/Game/temp/CardDemo",
+  );
   expect(normalizeProviderSessionDisplayCwd("c:/work//paseo-go/./.dev")).toBe(
     "C:/work/paseo-go/.dev",
   );

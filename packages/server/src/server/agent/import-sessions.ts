@@ -326,9 +326,13 @@ const WINDOWS_DRIVE_PREFIX = /^([a-z]):/u;
  */
 export function normalizeProviderSessionDisplayCwd(cwd: string): string {
   let unprefixed = stripWindowsNamespacePrefix(cwd);
-  // Some provider histories carry a doubled drive prefix (C:\C:\Users\...).
-  // Collapse it before win32.normalize, which otherwise preserves the extra
-  // drive as a path segment.
+  // Some provider histories carry a leading slash before a Windows drive
+  // (/C:/Users/...) or a doubled drive prefix (C:\C:\Users/...). Fold both
+  // shapes before win32.normalize, which otherwise preserves the extra
+  // segment.
+  while (/^[\\/]+([A-Za-z]:[\\/])/u.test(unprefixed)) {
+    unprefixed = unprefixed.replace(/^[\\/]+([A-Za-z]:[\\/])/u, "$1");
+  }
   while (/^([A-Za-z]:)[\\/]+\1[\\/]+/iu.test(unprefixed)) {
     unprefixed = unprefixed.replace(/^([A-Za-z]:)[\\/]+\1[\\/]+/iu, "$1/");
   }

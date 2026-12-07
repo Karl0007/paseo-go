@@ -1072,6 +1072,17 @@ function resolveAcpClientInfo(): { name: string; title: string; version: string 
   return cachedAcpClientInfo;
 }
 
+function normalizeImportCwd(cwd: string): string {
+  let value = cwd;
+  while (/^[\\/]+([A-Za-z]:[\\/])/u.test(value)) {
+    value = value.replace(/^[\\/]+([A-Za-z]:[\\/])/u, "$1");
+  }
+  while (/^([A-Za-z]:)[\\/]+\1[\\/]+/iu.test(value)) {
+    value = value.replace(/^([A-Za-z]:)[\\/]+\1[\\/]+/iu, "$1/");
+  }
+  return value;
+}
+
 export class ACPAgentClient implements AgentClient {
   readonly provider: string;
   readonly catalogRefresh: ProviderCatalogRefreshMode = "on_demand";
@@ -1481,7 +1492,7 @@ export class ACPAgentClient implements AgentClient {
     if (loadedPreviews?.hasConversation === false) return null;
     return {
       providerHandleId: session.sessionId,
-      cwd: session.cwd,
+      cwd: normalizeImportCwd(session.cwd),
       title: session.title ?? null,
       firstPromptPreview: loadedPreviews?.firstPromptPreview ?? null,
       lastPromptPreview: loadedPreviews?.lastPromptPreview ?? null,
