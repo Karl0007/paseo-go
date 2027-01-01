@@ -14,7 +14,10 @@ set -euo pipefail
 REPO=C:/work/paseo-go
 APP=$REPO/packages/app
 ANDROID=$APP/android
-GEN=$ANDROID/app/build/generated/assets/createBundleReleaseJsAndAssets
+GEN=$ANDROID/app/build/generated/assets/react/release
+if [[ ! -f "$GEN/index.android.bundle" ]] && [[ -f "$ANDROID/app/build/generated/assets/createBundleReleaseJsAndAssets/index.android.bundle" ]]; then
+  GEN=$ANDROID/app/build/generated/assets/createBundleReleaseJsAndAssets
+fi
 MARKER=$ANDROID/app/build/PG_SKIP_BUNDLE
 APK=$ANDROID/app/build/outputs/apk/release/app-release.apk
 WSLCONFIG="$USERPROFILE/.wslconfig"
@@ -129,8 +132,12 @@ if run 2; then
   freevis_gb=$(powershell -NoProfile -Command '[math]::Round((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory/1MB,1)')
   ok=0
   if awk -v v="$freevis_gb" 'BEGIN{exit !(v>=23)}'; then
-    echo "native hermesc (FreeVis=${freevis_gb}GB), ~5min, machine must stay idle"
-    "$REPO/node_modules/react-native/sdks/hermesc/win64-bin/hermesc.exe" \
+    HERMESC="$REPO/node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe"
+    if [[ ! -x "$HERMESC" ]]; then
+      HERMESC="$REPO/node_modules/react-native/sdks/hermesc/win64-bin/hermesc.exe"
+    fi
+    echo "native hermesc ($HERMESC, FreeVis=${freevis_gb}GB), ~5min, machine must stay idle"
+    "$HERMESC" \
       -w -emit-binary -max-diagnostic-width=80 \
       -out "$GEN/index.android.bundle.hbc" "$GEN/index.android.bundle" \
       && ok=1
