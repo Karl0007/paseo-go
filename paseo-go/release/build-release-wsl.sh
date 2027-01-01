@@ -23,7 +23,7 @@ PHASES="${PHASES:-0 1 2 3 4}"
 export ENTRY_FILE=packages/app/index.ts
 export PASEO_GO=1
 export EXPO_PUBLIC_PASEO_GO_SHELL=1
-export EXPO_PUBLIC_PASEO_GO_UPSTREAM="${EXPO_PUBLIC_PASEO_GO_UPSTREAM:-db4fd334}"
+export EXPO_PUBLIC_PASEO_GO_UPSTREAM="${EXPO_PUBLIC_PASEO_GO_UPSTREAM:-1fa35614e}"
 # M4 slice 2: bake the go-line version the shell update checker compares against
 # (default = paseo-go/VERSION, the release ritual bumps it per line; override for
 # a rebuild of an older tag).
