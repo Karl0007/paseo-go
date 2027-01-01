@@ -18,7 +18,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { LayoutChangeEvent, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Archive, Inbox, MessageSquarePlus, Play, Plus, Search, Server } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Inbox from "lucide-react-native/icons/inbox";
+import MessageSquarePlus from "lucide-react-native/icons/message-square-plus";
+import Play from "lucide-react-native/icons/play";
+import Plus from "lucide-react-native/icons/plus";
+import Search from "lucide-react-native/icons/search";
+import Server from "lucide-react-native/icons/server";
 import { HostStatusDot } from "@/components/host-status-dot";
 import {
   DropdownMenu,

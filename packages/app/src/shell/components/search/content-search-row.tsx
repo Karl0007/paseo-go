@@ -7,7 +7,7 @@
 import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { SearchCode } from "lucide-react-native";
+import SearchCode from "lucide-react-native/icons/search-code";
 import type { ContentSearchHit } from "@/shell/search/workspace-search";
 
 export function ContentSearchRow({

@@ -9,7 +9,10 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import * as Haptics from "expo-haptics";
-import { PenLine, Play, Trash2, Zap } from "lucide-react-native";
+import PenLine from "lucide-react-native/icons/pen-line";
+import Play from "lucide-react-native/icons/play";
+import Trash2 from "lucide-react-native/icons/trash";
+import Zap from "lucide-react-native/icons/zap";
 import {
   ContextMenu,
   ContextMenuContent,

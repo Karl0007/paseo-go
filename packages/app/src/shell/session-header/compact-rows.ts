@@ -92,7 +92,10 @@ export function resolveSessionHeaderBranch(
  * 同源）：projectCustomName(trim) → projectDisplayName → ""。descriptor 未
  * hydration=空串 → resolveSessionHeaderRows 走单行退化态。 */
 export function resolveSessionHeaderProjectLabel(
-  descriptor: { projectCustomName?: string | null; projectDisplayName?: string } | null | undefined,
+  descriptor:
+    | { projectCustomName?: string | null; projectDisplayName?: string | null }
+    | null
+    | undefined,
 ): string {
   return descriptor?.projectCustomName?.trim() || descriptor?.projectDisplayName || "";
 }

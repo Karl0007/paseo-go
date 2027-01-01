@@ -5,7 +5,7 @@
 import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
-import { FileText } from "lucide-react-native";
+import FileText from "lucide-react-native/icons/file-text";
 import type { FileSearchHit } from "@/shell/search/file-search";
 
 export function FileSearchRow({

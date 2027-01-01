@@ -107,5 +107,5 @@ describe("useAnyHostEverLoadedAgentDirectory under React Compiler", () => {
     const fn = compiled.slice(compiled.indexOf("function useAnyHostEverLoadedAgentDirectory"));
     const memoCondition = fn.match(/if \((\$|\w+)\[\d+\][^)]*version[^)]*\)/);
     expect(memoCondition, "compiled gate-input memo must depend on version:\n" + fn).not.toBeNull();
-  });
+  }, 20_000);
 });

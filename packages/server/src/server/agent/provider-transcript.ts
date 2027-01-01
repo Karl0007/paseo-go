@@ -1,5 +1,4 @@
-import { existsSync, realpathSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { access, readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -127,18 +126,18 @@ function isSinglePathSegment(value: string): boolean {
  * the literal cwd first, then its realpath, then fall back to the canonical
  * spelling so a not-yet-created file still yields a watchable path.
  */
-export function resolveClaudeTranscriptPath(input: {
+export async function resolveClaudeTranscriptPath(input: {
   cwd: string;
   sessionId: string;
   configDir?: string;
-}): string | null {
+}): Promise<string | null> {
   if (!input.cwd || !isSinglePathSegment(input.sessionId)) {
     return null;
   }
   const configDir = input.configDir ?? claudeConfigDir(process.env);
   const candidates = [input.cwd];
   try {
-    const realCwd = realpathSync.native(input.cwd);
+    const realCwd = await realpath(input.cwd);
     if (realCwd && realCwd !== input.cwd) {
       candidates.push(realCwd);
     }
@@ -151,10 +150,12 @@ export function resolveClaudeTranscriptPath(input: {
       claudeProjectDirSync(candidate, { configDir }),
       `${input.sessionId}.jsonl`,
     );
-    if (existsSync(historyPath)) {
+    try {
+      await access(historyPath);
       return historyPath;
+    } catch {
+      fallback ??= historyPath;
     }
-    fallback ??= historyPath;
   }
   return fallback;
 }

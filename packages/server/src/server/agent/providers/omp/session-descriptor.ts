@@ -9,6 +9,7 @@ import type {
   ImportableProviderSession,
   ListImportableSessionsOptions,
 } from "../../agent-sdk-types.js";
+import { resolveOmpProfile } from "./provider-config.js";
 import type { ProviderRuntimeSettings } from "../../provider-launch-config.js";
 import { LOOKS_ACTIVE_MTIME_WINDOW_MS } from "../../provider-transcript.js";
 import {
@@ -39,6 +40,7 @@ export interface OmpSessionDescriptorOptions extends ListImportableSessionsOptio
   runtimeSettings?: ProviderRuntimeSettings;
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
+  reader?: OmpSessionFileReader;
 }
 
 interface OmpSessionHeader {
@@ -67,6 +69,7 @@ interface OmpSessionDescriptor {
   sessionId: string;
   parentId: string | null;
   cwd: string;
+  explicitTitle: string | null;
   title: string | null;
   firstUserMessage: string | null;
   lastUserMessage: string | null;
@@ -79,7 +82,21 @@ interface RankedSessionFile {
   mtime: Date;
 }
 
+interface OmpSessionFileReader {
+  readHead(filePath: string): Promise<string | null>;
+  readTail(filePath: string): Promise<string>;
+}
+
+interface OmpSessionDescriptorReadOptions {
+  filePath: string;
+  reader?: OmpSessionFileReader;
+  matchesCwd?: ((cwd: string) => boolean) | null;
+}
+
+const sessionFileReader: OmpSessionFileReader = { readHead: readHeadChunk, readTail };
+
 export interface OmpImportSessionConfig {
+  title?: string;
   model?: string;
   thinkingOptionId?: string;
 }
@@ -111,13 +128,16 @@ export async function listOmpImportableSessions(
   const rows: ScannedOmpSession[] = [];
 
   for (const entry of candidates) {
-    const descriptor = await readOmpSessionDescriptor(entry.file);
+    const descriptor = await readOmpSessionDescriptor({
+      filePath: entry.file,
+      reader: options.reader,
+      matchesCwd,
+    });
     if (!descriptor) continue;
     index.parsedByKey.set(sessionPathKey(entry.file), descriptor);
     if (!index.pathBySessionId.has(descriptor.sessionId)) {
       index.pathBySessionId.set(descriptor.sessionId, entry.file);
     }
-    if (matchesCwd && !matchesCwd(descriptor.cwd)) continue;
     rows.push({ filePath: entry.file, mtime: entry.mtime, descriptor });
     if (rows.length >= limit) {
       break;
@@ -145,7 +165,7 @@ export async function readOmpImportSessionConfig(
 ): Promise<OmpImportSessionConfig> {
   const filePath = await resolveOmpSessionFile(handle, options);
   if (!filePath) return {};
-  const descriptor = await readOmpSessionDescriptor(filePath);
+  const descriptor = await readOmpSessionDescriptor({ filePath });
   if (!descriptor) return {};
   return toOmpImportSessionConfig(descriptor);
 }
@@ -153,7 +173,8 @@ export async function readOmpImportSessionConfig(
 /**
  * Resolves an import handle to a session file path. Returns the handle itself
  * when it already names a readable file; otherwise searches the sessions
- * directory for a file whose header `id` matches.
+ * directory for a file whose header `id` matches. Rewind writes a new session
+ * file, so the newest file is not authoritative.
  */
 export async function resolveOmpSessionFile(
   handle: string,
@@ -246,21 +267,6 @@ function resolveOmpAgentDir(input: { env: NodeJS.ProcessEnv; homeDir: string }):
   const configRoot = path.join(input.homeDir, env.PI_CONFIG_DIR || OMP_CONFIG_DIR_NAME);
   const profileRoot = profile ? path.join(configRoot, "profiles", profile) : configRoot;
   return path.join(profileRoot, "agent");
-}
-
-function resolveOmpProfile(env: NodeJS.ProcessEnv): string | undefined {
-  const profile = (env.OMP_PROFILE !== undefined ? env.OMP_PROFILE : env.PI_PROFILE)?.trim();
-  if (!profile || profile === "default") return undefined;
-  if (
-    profile === "." ||
-    profile === ".." ||
-    profile.endsWith(".") ||
-    !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(profile) ||
-    /^(?:CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?$/i.test(profile)
-  ) {
-    throw new Error(`Invalid OMP profile "${profile}"`);
-  }
-  return profile;
 }
 
 async function readConfiguredSessionDir(input: {
@@ -631,21 +637,25 @@ async function rankSiblingFilesByMtime(files: string[]): Promise<RankedResumeSib
     .sort((left, right) => right.mtimeMs - left.mtimeMs);
 }
 
-async function readOmpSessionDescriptor(filePath: string): Promise<OmpSessionDescriptor | null> {
+async function readOmpSessionDescriptor({
+  filePath,
+  reader = sessionFileReader,
+  matchesCwd,
+}: OmpSessionDescriptorReadOptions): Promise<OmpSessionDescriptor | null> {
   // OMP may emit title/session_info lines before the session header.
-  const headChunk = await readHeadChunk(filePath);
+  const headChunk = await reader.readHead(filePath);
   if (!headChunk) return null;
   const header = parseSessionHeaderFromChunk(headChunk);
   if (!header) return null;
+  // Workspace misses need only the header, even when the match is an older file.
+  if (matchesCwd && !matchesCwd(header.cwd)) return null;
 
-  const tail = await readTail(filePath).catch(() => "");
+  const tail = await reader.readTail(filePath).catch(() => "");
   const tailInfo = parseSessionTail(tail);
   const headInfo = parseSessionHeadFromChunk(headChunk);
+  const explicitTitle = tailInfo.title ?? headInfo.title;
   const title =
-    tailInfo.title ??
-    headInfo.title ??
-    readReadableSessionTitleFromPath(filePath) ??
-    headInfo.firstUserMessage;
+    explicitTitle ?? readReadableSessionTitleFromPath(filePath) ?? headInfo.firstUserMessage;
   const model = tailInfo.model ?? headInfo.model;
   const thinkingOptionId = tailInfo.thinkingOptionId ?? headInfo.thinkingOptionId;
   const lastActivityAt =
@@ -655,6 +665,7 @@ async function readOmpSessionDescriptor(filePath: string): Promise<OmpSessionDes
     sessionId: header.sessionId,
     parentId: header.parentId,
     cwd: header.cwd,
+    explicitTitle,
     title,
     firstUserMessage: headInfo.firstUserMessage,
     lastUserMessage: tailInfo.lastUserMessage,
@@ -666,6 +677,7 @@ async function readOmpSessionDescriptor(filePath: string): Promise<OmpSessionDes
 
 function toOmpImportSessionConfig(descriptor: OmpSessionDescriptor): OmpImportSessionConfig {
   return {
+    ...(descriptor.explicitTitle ? { title: descriptor.explicitTitle } : {}),
     ...(descriptor.model ? { model: descriptor.model } : {}),
     ...(descriptor.thinkingOptionId ? { thinkingOptionId: descriptor.thinkingOptionId } : {}),
   };

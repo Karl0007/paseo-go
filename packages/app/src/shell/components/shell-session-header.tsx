@@ -53,16 +53,14 @@ import { Portal } from "@gorhom/portal";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import {
-  ChevronLeft,
-  FolderTree,
-  GitCompare,
-  MoreHorizontal,
-  PenLine,
-  Play,
-  Square,
-  RefreshCw,
-} from "lucide-react-native";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import FolderTree from "lucide-react-native/icons/folder-tree";
+import GitCompare from "lucide-react-native/icons/git-compare";
+import MoreHorizontal from "lucide-react-native/icons/ellipsis";
+import PenLine from "lucide-react-native/icons/pen-line";
+import Play from "lucide-react-native/icons/play";
+import Square from "lucide-react-native/icons/square";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import {
   ContextMenu,
   ContextMenuContent,

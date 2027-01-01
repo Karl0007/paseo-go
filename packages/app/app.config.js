@@ -6,60 +6,28 @@ const withAndroidIgnoreBoldText = require("./plugins/with-android-ignore-bold-te
 const withAndroidOptionalCamera = require("./plugins/with-android-optional-camera");
 const withAndroidProfileable = require("./plugins/with-android-profileable");
 const withAndroidSplashWindowBackground = require("./plugins/with-android-splash-window-background");
+const withAndroidTransparentNavigationBar = require("./plugins/with-android-transparent-navigation-bar");
 const withFdroidAutolinking = require("./plugins/with-fdroid-autolinking");
 const withPasteInput = require("./plugins/with-paste-input");
 const withAndroidScroll = require("./modules/paseo-scroll/app.plugin");
 const withAndroidDisplayMetrics = require("./modules/paseo-display-metrics/app.plugin");
-const { getNativeReleaseVersion } = require("./native-release-version");
-const appVariant = process.env.APP_VARIANT ?? "production";
-const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
-const isWatchdogBuild = process.env.PASEO_WATCHDOG_BUILD === "1";
-const isProfileBuild = process.env.PASEO_PROFILE_BUILD === "1";
+const withAndroidSavedState = require("./modules/paseo-saved-state/app.plugin");
+const { getAppConfigVersion } = require("./native-release-version");
+const { shipsAndroidReactProfiling } = require("./react-profiling");
 
-const buildProfile = isFdroidBuild
-  ? {
-      androidPermissions: [
-        "RECORD_AUDIO",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-      ],
-      cameraPlugins: [],
-      fdroidPlugins: [withFdroidAutolinking],
-      notificationPlugins: [],
-    }
-  : {
-      androidPermissions: [
-        "RECORD_AUDIO",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "CAMERA",
-        "android.permission.CAMERA",
-      ],
-      cameraPlugins: [
-        [
-          "expo-camera",
-          {
-            cameraPermission:
-              "Allow $(PRODUCT_NAME) to access your camera to scan pairing QR codes.",
-          },
-        ],
-      ],
-      fdroidPlugins: [],
-      notificationPlugins: [
-        [
-          "expo-notifications",
-          {
-            icon: "./assets/images/notification-icon.png",
-            color: "#20744A",
-          },
-        ],
-      ],
-    };
+function readTrimmedEnv(key) {
+  const value = process.env[key];
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
 
 function resolveSecretFile(params) {
-  const fromEnv = process.env[params.envKey];
-  if (typeof fromEnv === "string" && fromEnv.trim().length > 0) {
-    return fromEnv.trim();
+  const fromEnv = readTrimmedEnv(params.envKey);
+  if (fromEnv) {
+    return fromEnv;
   }
 
   const fallbackAbsolutePath = path.resolve(__dirname, params.fallbackRelativePath);
@@ -70,53 +38,159 @@ function resolveSecretFile(params) {
   return undefined;
 }
 
-const variants = {
-  production: {
-    name: "Paseo",
-    packageId: "sh.paseo",
-    googleServicesFile: resolveSecretFile({
-      envKey: "GOOGLE_SERVICES_FILE_PROD",
-      fallbackRelativePath: "./.secrets/google-services.prod.json",
-    }),
-    googleServiceInfoPlist: resolveSecretFile({
-      envKey: "GOOGLE_SERVICE_INFO_PLIST_PROD",
-      fallbackRelativePath: "./.secrets/GoogleService-Info.prod.plist",
-    }),
-  },
-  development: {
-    name: "Paseo Debug",
-    packageId: "sh.paseo.debug",
-    googleServicesFile: resolveSecretFile({
-      envKey: "GOOGLE_SERVICES_FILE_DEBUG",
-      fallbackRelativePath: "./.secrets/google-services.debug.json",
-    }),
-    googleServiceInfoPlist: resolveSecretFile({
-      envKey: "GOOGLE_SERVICE_INFO_PLIST_DEBUG",
-      fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
-    }),
-  },
-};
+function resolveBuildProfile(isFdroidBuild) {
+  if (isFdroidBuild) {
+    return {
+      androidPermissions: [
+        "RECORD_AUDIO",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+      ],
+      cameraPlugins: [],
+      fdroidPlugins: [withFdroidAutolinking],
+      notificationPlugins: [],
+    };
+  }
 
-const variant = variants[appVariant] ?? variants.production;
-const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);
+  return {
+    androidPermissions: [
+      "RECORD_AUDIO",
+      "android.permission.RECORD_AUDIO",
+      "android.permission.MODIFY_AUDIO_SETTINGS",
+      "CAMERA",
+      "android.permission.CAMERA",
+    ],
+    cameraPlugins: [
+      [
+        "expo-camera",
+        {
+          cameraPermission:
+            "Allow $(PRODUCT_NAME) to access your camera to take photos for your agents and to scan pairing QR codes.",
+        },
+      ],
+    ],
+    fdroidPlugins: [],
+    notificationPlugins: [
+      [
+        "expo-notifications",
+        {
+          icon: "./assets/images/notification-icon.png",
+          color: "#20744A",
+        },
+      ],
+    ],
+  };
+}
+
+function resolveVariant(appVariant, isAndroidNightly) {
+  if (isAndroidNightly) {
+    return {
+      name: "Paseo Nightly",
+      packageId: "sh.paseo.nightly",
+      googleServicesFile: resolveSecretFile({
+        envKey: "GOOGLE_SERVICES_FILE_NIGHTLY",
+        fallbackRelativePath: "./.secrets/google-services.nightly.json",
+      }),
+      googleServiceInfoPlist: undefined,
+    };
+  }
+
+  const variants = {
+    production: {
+      name: "Paseo",
+      packageId: "sh.paseo",
+      googleServicesFile: resolveSecretFile({
+        envKey: "GOOGLE_SERVICES_FILE_PROD",
+        fallbackRelativePath: "./.secrets/google-services.prod.json",
+      }),
+      googleServiceInfoPlist: resolveSecretFile({
+        envKey: "GOOGLE_SERVICE_INFO_PLIST_PROD",
+        fallbackRelativePath: "./.secrets/GoogleService-Info.prod.plist",
+      }),
+    },
+    development: {
+      name: "Paseo Debug",
+      packageId: "sh.paseo.debug",
+      googleServicesFile: resolveSecretFile({
+        envKey: "GOOGLE_SERVICES_FILE_DEBUG",
+        fallbackRelativePath: "./.secrets/google-services.debug.json",
+      }),
+      googleServiceInfoPlist: resolveSecretFile({
+        envKey: "GOOGLE_SERVICE_INFO_PLIST_DEBUG",
+        fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
+      }),
+    },
+  };
+
+  return variants[appVariant] ?? variants.production;
+}
+
 // Paseo Go seam (paseo-go): PASEO_GO=1 → independent branding, coexists with official.
-const isPaseoGo = process.env.PASEO_GO === "1";
-const goName = appVariant === "development" ? "Paseo Go Debug" : "Paseo Go";
-const goPkg = appVariant === "development" ? "app.paseo.shell.debug" : "app.paseo.shell";
-const goFg = "../../paseo-go/assets/android-icon-foreground.png";
+function resolveBranding(appVariant, variant) {
+  const isPaseoGo = process.env.PASEO_GO === "1";
+  if (!isPaseoGo) {
+    return {
+      name: variant.name,
+      slug: "voice-mobile",
+      icon: "./assets/images/icon.png",
+      scheme: "paseo",
+      androidPackage: variant.packageId,
+      adaptiveIcon: {
+        backgroundColor: "#000000",
+        foregroundImage: "./assets/images/android-icon-foreground.png",
+        monochromeImage: "./assets/images/android-icon-monochrome.png",
+      },
+    };
+  }
+  const goFg = "../../paseo-go/assets/android-icon-foreground.png";
+  return {
+    name: appVariant === "development" ? "Paseo Go Debug" : "Paseo Go",
+    slug: "paseo-go",
+    icon: "../../paseo-go/assets/icon.png",
+    scheme: "paseogo",
+    androidPackage: appVariant === "development" ? "app.paseo.shell.debug" : "app.paseo.shell",
+    adaptiveIcon: {
+      backgroundColor: "#20744A",
+      foregroundImage: goFg,
+      monochromeImage: goFg,
+    },
+  };
+}
 
-export default {
-  expo: {
-    name: isPaseoGo ? goName : variant.name,
-    slug: isPaseoGo ? "paseo-go" : "voice-mobile",
-    version: nativeReleaseVersion.appVersion,
+module.exports = ({ config } = {}) => {
+  const appVariant = process.env.APP_VARIANT ?? "production";
+  const isFdroidBuild = process.env.PASEO_FDROID_BUILD === "1";
+  const isWatchdogBuild = process.env.PASEO_WATCHDOG_BUILD === "1";
+  const isProfileBuild = process.env.PASEO_PROFILE_BUILD === "1";
+  const isIosNightly = process.env.PASEO_IOS_NIGHTLY === "1";
+  const isAndroidNightly = process.env.PASEO_ANDROID_NIGHTLY === "1";
+  const isMobileNightly = isIosNightly || isAndroidNightly;
+
+  const nightlyVersionInput = isMobileNightly
+    ? (readTrimmedEnv("PASEO_NIGHTLY_VERSION") ?? config?.version ?? pkg.version)
+    : (config?.version ?? pkg.version);
+  const nightlyCommit = readTrimmedEnv("PASEO_NIGHTLY_COMMIT");
+
+  const buildProfile = resolveBuildProfile(isFdroidBuild);
+  const variant = resolveVariant(appVariant, isAndroidNightly);
+  const appConfigVersion = getAppConfigVersion(nightlyVersionInput, {
+    iosNightly: isIosNightly,
+    androidNightly: isAndroidNightly,
+  });
+  const branding = resolveBranding(appVariant, variant);
+
+  return {
+    name: branding.name,
+    slug: branding.slug,
+    version: appConfigVersion.version,
     // Landscape is allowed on every variant; Paseo Go keeps its own icon and scheme.
     orientation: "default",
-    icon: isPaseoGo ? "../../paseo-go/assets/icon.png" : "./assets/images/icon.png",
-    scheme: isPaseoGo ? "paseogo" : "paseo",
+    icon: branding.icon,
+    scheme: branding.scheme,
     userInterfaceStyle: "automatic",
     newArchEnabled: true,
     ios: {
+      icon: "./assets/images/Paseo.icon",
       supportsTablet: true,
       infoPlist: {
         NSMicrophoneUsageDescription: "This app needs access to the microphone for voice commands.",
@@ -126,22 +200,22 @@ export default {
       ...(variant.googleServiceInfoPlist
         ? { googleServicesFile: variant.googleServiceInfoPlist }
         : {}),
-      buildNumber: nativeReleaseVersion.iosBuildNumber,
+      ...(appConfigVersion.native?.iosBuildNumber
+        ? { buildNumber: appConfigVersion.native.iosBuildNumber }
+        : {}),
     },
     android: {
-      adaptiveIcon: {
-        backgroundColor: isPaseoGo ? "#20744A" : "#000000",
-        foregroundImage: isPaseoGo ? goFg : "./assets/images/android-icon-foreground.png",
-        ...(isPaseoGo ? { monochromeImage: goFg } : {}),
-      },
+      adaptiveIcon: branding.adaptiveIcon,
       edgeToEdgeEnabled: true,
       predictiveBackGestureEnabled: false,
       softwareKeyboardLayoutMode: "resize",
       // Allow HTTP connections for local network hosts (required for release builds)
       usesCleartextTraffic: true,
       permissions: buildProfile.androidPermissions,
-      package: isPaseoGo ? goPkg : variant.packageId,
-      versionCode: nativeReleaseVersion.androidVersionCode,
+      package: branding.androidPackage,
+      ...(appConfigVersion.native?.androidVersionCode != null
+        ? { versionCode: appConfigVersion.native.androidVersionCode }
+        : {}),
       ...(variant.googleServicesFile ? { googleServicesFile: variant.googleServicesFile } : {}),
     },
     web: {
@@ -157,6 +231,7 @@ export default {
       withPasteInput,
       withAndroidScroll,
       withAndroidDisplayMetrics,
+      withAndroidSavedState,
       withAndroidIgnoreBoldText,
       [withAndroidAsyncStorageSize, 64],
       ...buildProfile.cameraPlugins,
@@ -174,6 +249,7 @@ export default {
         },
       ],
       withAndroidSplashWindowBackground,
+      withAndroidTransparentNavigationBar,
       ...buildProfile.notificationPlugins,
       "expo-audio",
       [
@@ -190,6 +266,8 @@ export default {
           android: {
             minSdkVersion: 29,
             kotlinVersion: "2.1.20",
+            enableMinifyInReleaseBuilds: true,
+            enableShrinkResourcesInReleaseBuilds: true,
             // Allow HTTP connections for local network hosts in release builds
             usesCleartextTraffic: true,
           },
@@ -207,6 +285,11 @@ export default {
       fdroidBuild: isFdroidBuild,
       profileBuild: isProfileBuild,
       watchdogBuild: isWatchdogBuild,
+      androidReactProfiling: shipsAndroidReactProfiling(process.env),
+      ...(appConfigVersion.nightlyVersion
+        ? { nightlyVersion: appConfigVersion.nightlyVersion }
+        : {}),
+      ...(nightlyCommit ? { nightlyCommit } : {}),
       diagnosticRevision: process.env.PASEO_DIAGNOSTIC_REVISION,
       diagnosticBuildTime: process.env.PASEO_DIAGNOSTIC_BUILD_TIME,
       router: {},
@@ -215,5 +298,5 @@ export default {
       },
     },
     owner: "getpaseo",
-  },
+  };
 };

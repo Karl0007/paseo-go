@@ -30,16 +30,14 @@ import Animated from "react-native-reanimated";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  AlertTriangle,
-  FolderTree,
-  Plus,
-  Search,
-  SearchX,
-  Star,
-  Zap,
-  type LucideIcon,
-} from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
+import AlertTriangle from "lucide-react-native/icons/triangle-alert";
+import FolderTree from "lucide-react-native/icons/folder-tree";
+import Plus from "lucide-react-native/icons/plus";
+import Search from "lucide-react-native/icons/search";
+import SearchX from "lucide-react-native/icons/search-x";
+import Star from "lucide-react-native/icons/star";
+import Zap from "lucide-react-native/icons/zap";
 import { SidebarAgentListSkeleton } from "@/components/sidebar-agent-list-skeleton";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
@@ -505,10 +503,7 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
     [],
   );
   const handleNewProject = useCallback(() => openAddProject(), [openAddProject]);
-  const handleConnectHost = useCallback(
-    () => router.push(OFFICIAL.addHost() as Href),
-    [],
-  );
+  const handleConnectHost = useCallback(() => router.push(OFFICIAL.addHost() as Href), []);
   const handleSearchOpen = useCallback(() => setSearchActive(true), []);
   const handleSearchClose = useCallback(() => {
     setSearchActive(false);

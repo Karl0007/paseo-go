@@ -5,7 +5,7 @@
 import { useCallback, type ReactElement } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { FolderTree } from "lucide-react-native";
+import FolderTree from "lucide-react-native/icons/folder-tree";
 import {
   DropdownMenu,
   DropdownMenuContent,

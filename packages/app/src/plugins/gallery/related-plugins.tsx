@@ -1,4 +1,3 @@
-import { router } from "expo-router";
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
@@ -14,7 +13,7 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { formatInstallCount, listingAuthor, listingText } from "./listing";
 import { PluginTile } from "./plugin-row";
-import { buildPluginListingRoute } from "./routes";
+import type { MergedPluginDirectory } from "./queries";
 
 function toneDotStyle(tone: PluginMeterTone) {
   if (tone === "warning") return styles.dotWarning;
@@ -23,29 +22,29 @@ function toneDotStyle(tone: PluginMeterTone) {
 }
 
 function RelatedPluginCard({
-  serverId,
   listing,
   wide,
+  directory,
 }: {
-  serverId: string;
   listing: PluginListing;
   wide: boolean;
+  directory: MergedPluginDirectory;
 }) {
   const { t, i18n } = useTranslation();
   const text = listingText(listing, i18n.language);
   const author = listingAuthor(listing);
   const reviewStatus = listing.scorecardSummary?.review?.status;
   const knownStatus = reviewStatus ? pluginKnownReviewStatus(reviewStatus) : undefined;
-  const open = useCallback(
-    () => router.push(buildPluginListingRoute(serverId, listing.id)),
-    [listing.id, serverId],
-  );
+  const open = useCallback(() => directory.open(listing.id), [directory, listing.id]);
+  const prepare = useCallback(() => directory.prefetch(listing.id), [directory, listing.id]);
 
   return (
     <PressHighlight
       accessibilityRole="button"
       accessibilityLabel={text.name}
       onPress={open}
+      onHoverIn={prepare}
+      onPressIn={prepare}
       style={[styles.card, wide && styles.cardWide]}
       highlightStyle={styles.pressed}
       testID={`plugin-related-${listing.id}`}
@@ -91,11 +90,12 @@ function RelatedPluginCard({
 }
 
 export function RelatedPluginsSection({
-  serverId,
   plugins,
+  directory,
 }: {
-  serverId: string;
   plugins: readonly PluginListing[];
+  /** Where the page got them, which their own pages read them from too. */
+  directory: MergedPluginDirectory;
 }) {
   const { t } = useTranslation();
   const compact = useIsCompactFormFactor();
@@ -108,9 +108,9 @@ export function RelatedPluginsSection({
           {plugins.map((listing) => (
             <RelatedPluginCard
               key={listing.id}
-              serverId={serverId}
               listing={listing}
               wide={!compact}
+              directory={directory}
             />
           ))}
         </View>

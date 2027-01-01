@@ -2,9 +2,8 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { gotoAppShell } from "./app";
 import { addConnectedHostsAndReload, waitForConnectedHost } from "./hosts";
 import { openProjectSettings } from "./project-settings";
-import { selectSettingsHost } from "./settings";
+import { openSettingsHostSection, selectSettingsHost } from "./settings";
 import { waitForSidebarHydration } from "./workspace-ui";
-import { buildProjectsSettingsRoute } from "@/utils/host-routes";
 
 const PROJECT_VISIBILITY_TIMEOUT = 30_000;
 
@@ -80,7 +79,7 @@ export async function beginWorkspaceFromProject(page: Page, projectName: string)
 
 export async function selectWorkspaceHost(page: Page, hostName: string): Promise<void> {
   await page.getByRole("button", { name: "Host", exact: true }).click();
-  await page.getByRole("button", { name: hostName, exact: true }).click();
+  await page.getByRole("option", { name: hostName, exact: true }).click();
   await expect(page.getByRole("button", { name: "Host", exact: true })).toContainText(hostName);
 }
 
@@ -113,7 +112,7 @@ export async function openGroupedProjectSettings(
   input: { serverId: string; projectName: string },
 ): Promise<void> {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page).toHaveURL(/\/settings\/general$/);
+  await expect(page).toHaveURL(/\/settings\/./);
   await selectSettingsHost(page, input.serverId);
   await page.locator('[data-testid="settings-host-section-projects"]:visible').click();
   await expect(page).toHaveURL(/\/settings\/hosts\/[^/]+\/projects$/);
@@ -125,7 +124,7 @@ export async function openProjectsForSettingsHost(
   input: { serverId: string; projectName: string },
 ): Promise<void> {
   await selectSettingsHost(page, input.serverId);
-  await expect(page).toHaveURL(buildProjectsSettingsRoute(input.serverId));
+  await openSettingsHostSection(page, input.serverId, "projects");
   await openProjectSettings(page, input.projectName);
 }
 

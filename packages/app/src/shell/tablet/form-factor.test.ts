@@ -53,23 +53,23 @@ describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
     expect(TABLET_LARGE_MIN_WIDTH_DP).toBe(unistylesBreakpoint("lg"));
   });
 
-  // R2-04 (2a) extended the mirror to the OFFICIAL face: constants/layout.ts
-  // re-implements the compact verdict on useWindowDimensions with the md floor
-  // INLINED (official files cannot import this shell module). If upstream moves
-  // md — or the fork edits the literal — the official hook and the split would
-  // disagree mid-frame again, so the literal is pinned to the table by source
-  // parse (importing layout.ts here would boot react-native's hook for nothing;
-  // compact-form-factor.test.tsx owns the behavioural side).
+  // R2-04 (2a) extended the mirror to the OFFICIAL face: upstream moved
+  // constants/layout.ts onto useIsCompactViewport() (shell-layout/viewport-context.ts),
+  // which subscribes directly to Dimensions/useWindowDimensions at the same 600pt
+  // boundary (isPhoneShell -> width < 600). Pin both that layout.ts delegates there
+  // and that viewport-context.ts keeps the rotation-correct subscription.
   it("pins the official useIsCompactFormFactor threshold to the same md floor", () => {
-    const src = readFileSync(
+    const layoutSrc = readFileSync(
       fileURLToPath(new URL("../../constants/layout.ts", import.meta.url)),
       "utf8",
     );
-    const value = Number(src.match(/COMPACT_FORM_FACTOR_MAX_WIDTH\s*=\s*(\d+)/u)?.[1]);
-    expect(value).toBe(unistylesBreakpoint("md"));
-    expect(value).toBe(TABLET_SPLIT_MIN_WIDTH_DP);
-    // The hook must keep reading the rotation-correct subscription (C31-F1).
-    expect(src).toContain("useWindowDimensions()");
+    expect(layoutSrc).toContain("useIsCompactViewport()");
+    const viewportSrc = readFileSync(
+      fileURLToPath(new URL("../../shell-layout/viewport-context.ts", import.meta.url)),
+      "utf8",
+    );
+    expect(viewportSrc).toContain("useWindowDimensions()");
+    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(unistylesBreakpoint("md"));
   });
 });
 

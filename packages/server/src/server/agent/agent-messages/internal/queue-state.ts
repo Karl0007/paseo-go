@@ -46,6 +46,9 @@ export function cloneQueuedMessage(record: PersistedQueuedMessage): PersistedQue
     held: record.held,
     state: record.state,
   };
+  if (record.author !== undefined) {
+    cloned.author = structuredClone(record.author);
+  }
   if (record.sessionMode !== undefined) {
     cloned.sessionMode = record.sessionMode;
   }
@@ -71,36 +74,6 @@ export function sortAllQueuedMessages(items: PersistedQueuedMessage[]): Persiste
     if (left.recipientId > right.recipientId) return 1;
     return left.seq - right.seq;
   });
-}
-
-/** Runs async operations sequentially per key while cleaning up idle queue tails. */
-export function createKeyedSerializer() {
-  const pending = new Map<string, Promise<void>>();
-
-  async function run<T>(key: string, action: () => Promise<T>): Promise<T> {
-    const previous = pending.get(key) ?? Promise.resolve();
-    const result = previous.then(action);
-    const tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    pending.set(key, tail);
-    try {
-      return await result;
-    } finally {
-      if (pending.get(key) === tail) {
-        pending.delete(key);
-      }
-    }
-  }
-
-  async function drainAll(): Promise<void> {
-    while (pending.size > 0) {
-      await Promise.all(Array.from(pending.values()));
-    }
-  }
-
-  return { run, drainAll };
 }
 
 export function enqueueIntoQueue(
@@ -134,6 +107,8 @@ export function enqueueIntoQueue(
     };
   }
 
+  const items = current.items.map(cloneQueuedMessage);
+
   const record: PersistedQueuedMessage = {
     id: input.id,
     recipientId: input.recipientId,
@@ -147,6 +122,7 @@ export function enqueueIntoQueue(
     urgency: input.urgency,
     held: input.held,
     state: "queued",
+    ...(input.author !== undefined ? { author: structuredClone(input.author) } : {}),
     ...(input.sessionMode !== undefined ? { sessionMode: input.sessionMode } : {}),
     ...(input.providerSwitch !== undefined
       ? { providerSwitch: structuredClone(input.providerSwitch) }
@@ -157,7 +133,7 @@ export function enqueueIntoQueue(
   return {
     nextState: {
       nextSeq: current.nextSeq + 1,
-      items: sortQueuedMessages([...current.items.map(cloneQueuedMessage), record]),
+      items: sortQueuedMessages([...items, record]),
     },
     changed: true,
     result: { status: "inserted", record: cloneQueuedMessage(record) },
@@ -234,6 +210,36 @@ export function revertDispatchingInQueue(
   };
 }
 
+export function clearUrgencyInQueue(
+  current: RecipientQueueState,
+  ids: readonly string[],
+): TransitionOutcome<void> {
+  if (ids.length === 0 || current.items.length === 0) {
+    return { nextState: current, changed: false, result: undefined };
+  }
+
+  const targetIds = new Set(ids);
+  let changed = false;
+  const nextItems = current.items.map((item) => {
+    const copy = cloneQueuedMessage(item);
+    if (targetIds.has(copy.id) && copy.urgency !== null) {
+      copy.urgency = null;
+      changed = true;
+    }
+    return copy;
+  });
+
+  if (!changed) {
+    return { nextState: current, changed: false, result: undefined };
+  }
+
+  return {
+    nextState: { nextSeq: current.nextSeq, items: nextItems },
+    changed: true,
+    result: undefined,
+  };
+}
+
 export function markHeldInQueue(
   current: RecipientQueueState,
 ): TransitionOutcome<PersistedQueuedMessage[]> {
@@ -264,6 +270,32 @@ export function markHeldInQueue(
     nextState: { nextSeq: current.nextSeq, items: nextItems },
     changed: true,
     result: nextItems.map(cloneQueuedMessage),
+  };
+}
+
+export function clearHeldInQueue(current: RecipientQueueState): TransitionOutcome<void> {
+  if (current.items.length === 0) {
+    return { nextState: current, changed: false, result: undefined };
+  }
+
+  let changed = false;
+  const nextItems = current.items.map((item) => {
+    const copy = cloneQueuedMessage(item);
+    if (copy.held) {
+      copy.held = false;
+      changed = true;
+    }
+    return copy;
+  });
+
+  if (!changed) {
+    return { nextState: current, changed: false, result: undefined };
+  }
+
+  return {
+    nextState: { nextSeq: current.nextSeq, items: nextItems },
+    changed: true,
+    result: undefined,
   };
 }
 

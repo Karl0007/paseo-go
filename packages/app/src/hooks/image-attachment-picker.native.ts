@@ -1,43 +1,38 @@
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { File } from "expo-file-system";
 import {
   normalizePickedImageAssetsWith,
   type ExpoImagePickerAssetLike,
   type PickedImageAttachmentInput,
-  type RenderPickedImageOptions,
 } from "./picked-image-normalizer";
+import { renderPickedImage } from "./render-picked-image";
 
 export type {
   ExpoImagePickerAssetLike,
   PickedImageAttachmentInput,
   PickedImageSource,
+  ReadPickedImageHeader,
   RenderPickedImage,
 } from "./picked-image-normalizer";
 
-async function renderPickedImage(uri: string, options: RenderPickedImageOptions): Promise<string> {
-  const context = ImageManipulator.manipulate(uri);
-  let image: Awaited<ReturnType<typeof context.renderAsync>> | null = null;
+const HEADER_SNIFF_BYTES = 12;
 
+async function readPickedImageHeader(uri: string): Promise<Uint8Array | null> {
   try {
-    if (options.resize) {
-      context.resize(options.resize);
+    const handle = new File(uri).open();
+    try {
+      return handle.readBytes(HEADER_SNIFF_BYTES);
+    } finally {
+      handle.close();
     }
-    image = await context.renderAsync();
-    const result = await image.saveAsync(
-      options.format === "jpeg"
-        ? { format: SaveFormat.JPEG, compress: options.compress }
-        : { format: SaveFormat.PNG },
-    );
-    return result.uri;
-  } finally {
-    image?.release();
-    context.release();
+  } catch {
+    return null;
   }
 }
 
 export async function normalizePickedImageAssets(
   assets: readonly ExpoImagePickerAssetLike[],
 ): Promise<PickedImageAttachmentInput[]> {
-  return normalizePickedImageAssetsWith(assets, renderPickedImage);
+  return normalizePickedImageAssetsWith(assets, renderPickedImage, readPickedImageHeader);
 }
 
 export async function pickImagesWithDesktopDialog(

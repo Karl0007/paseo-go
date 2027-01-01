@@ -9,7 +9,11 @@ import { useCallback, type ReactElement } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Archive, Check, ChevronDown, ChevronRight, GitBranch } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import GitBranch from "lucide-react-native/icons/git-branch";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import {

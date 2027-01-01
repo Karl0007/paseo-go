@@ -6,7 +6,7 @@
 import { useCallback, useMemo, type ReactElement } from "react";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Plus } from "lucide-react-native";
+import Plus from "lucide-react-native/icons/plus";
 import {
   DropdownMenu,
   DropdownMenuContent,

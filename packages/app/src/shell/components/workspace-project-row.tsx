@@ -6,7 +6,9 @@ import { useCallback } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, Folder } from "lucide-react-native";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Folder from "lucide-react-native/icons/folder";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { badgeTone, type ShellProjectRow, type WorkspaceTreeAgent } from "@/shell/workspace/derive";
 

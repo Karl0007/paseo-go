@@ -1,18 +1,18 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { createTestAgentClients } from "../test-utils/fake-agent-client.js";
 import { AgentManager, type ManagedAgent } from "./agent-manager.js";
-import { AgentStorage, parseStoredAgentRecord } from "./agent-storage.js";
+import { parseStoredAgentRecord } from "./agent-storage.js";
+import { TestAgentStorage as AgentStorage } from "../test-utils/agent-storage.js";
 import {
-  buildStoredAgentPayload,
   toAgentListItemPayload,
   toAgentPayload,
   toStoredAgentRecord,
 } from "./agent-projections.js";
+import { projectTestStoredAgent } from "./test-utils/agent-projector.js";
 import {
   advanceAgentLastMessage,
   agentLastMessageTouches,
@@ -355,7 +355,7 @@ describe("projections carry the last-message fields", () => {
 
   it("round-trips them through buildStoredAgentPayload", () => {
     const record = toStoredAgentRecord(agent);
-    expect(buildStoredAgentPayload(record, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
+    expect(projectTestStoredAgent(record, { validProviders: ["claude"] })).toMatchObject({
       lastMessagePreview: "done shipping",
       lastMessageRole: "assistant",
     });
@@ -367,7 +367,7 @@ describe("projections carry the last-message fields", () => {
       lastMessageRole: _role,
       ...legacy
     } = toStoredAgentRecord(agent);
-    expect(buildStoredAgentPayload(legacy, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
+    expect(projectTestStoredAgent(legacy, { validProviders: ["claude"] })).toMatchObject({
       lastMessagePreview: null,
       lastMessageRole: null,
     });
@@ -386,7 +386,7 @@ describe("projections carry the last-message fields", () => {
 });
 
 async function createTurnHarness() {
-  const workdir = mkdtempSync(join(tmpdir(), "agent-last-message-"));
+  const workdir = createTempDirSync("agent-last-message-", { cleanup: "manual" });
   const logger = createTestLogger();
   const storage = new AgentStorage(join(workdir, "agents"), logger);
   const manager = new AgentManager({
@@ -440,13 +440,13 @@ describe("AgentManager last-message maintenance", () => {
       await reopened.initialize();
       const reread = await reopened.get(harness.agentId);
       expect(reread?.lastMessagePreview).toBe("preview OK");
-      expect(buildStoredAgentPayload(reread!, ["codex"], (_provider, own) => own ?? {})).toMatchObject({
+      expect(projectTestStoredAgent(reread!, { validProviders: ["codex"] })).toMatchObject({
         lastMessagePreview: "preview OK",
         lastMessageRole: "assistant",
       });
     } finally {
       harness.unsubscribe();
-      rmSync(harness.workdir, { recursive: true, force: true });
+      removeTempDirSync(harness.workdir);
     }
   });
 
@@ -473,7 +473,7 @@ describe("AgentManager last-message maintenance", () => {
       expect(harness.live()).toMatchObject({ preview: "quota refreshed", role: "other" });
     } finally {
       harness.unsubscribe();
-      rmSync(harness.workdir, { recursive: true, force: true });
+      removeTempDirSync(harness.workdir);
     }
   });
 
@@ -521,7 +521,7 @@ describe("AgentManager last-message maintenance", () => {
         await resumed.session.close().catch(() => undefined);
       }
       harness.unsubscribe();
-      rmSync(harness.workdir, { recursive: true, force: true });
+      removeTempDirSync(harness.workdir);
     }
   });
 });

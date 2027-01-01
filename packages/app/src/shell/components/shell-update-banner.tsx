@@ -7,7 +7,7 @@ import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { X } from "lucide-react-native";
+import X from "lucide-react-native/icons/x";
 import { openExternalUrl } from "@/utils/open-external-url";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { SPACING, type Theme } from "@/styles/theme";

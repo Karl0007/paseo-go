@@ -6,21 +6,23 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test as base, type Page } from "../fixtures";
 import appPackage from "../../../package.json";
-import { gotoAppShell, openSettings } from "./app";
-import { addConnectedHostAndReload } from "./hosts";
+import { openSettings } from "./app";
+import { approveClientPluginsInUi } from "./plugin-execution-approval";
 import { pluginRequirements } from "./plugin-fixture";
 import {
   expectToast,
+  openHostPlugins,
   openPluginPage,
+  openPluginsWithHosts,
   pluginPageName,
   selectInstalledTab,
   selectPluginPageAction,
 } from "./plugin-gallery";
-import { openHostSection, selectSettingsHost } from "./settings";
+import { openSettingsSection } from "./settings";
 import { startHostDaemon } from "./versioned-host-daemon";
 
 /**
- * Settings → Plugins → Browse against a host whose registry is a local server. The one listing
+ * Plugins → Browse against a host whose registry is a local server. The one listing
  * installs from a local Git repository, so installing needs no network.
  */
 
@@ -31,29 +33,84 @@ export const LISTING = {
   overview: "Directory example keeps a checklist beside your agents.",
 };
 
-export const test = base.extend<{ directoryHost: { serverId: string; port: number } }>({
-  directoryHost: async ({ e2eWorker }, provide) => {
+/** Only the forked registry lists it. */
+export const FORKED_LISTING = { id: "team/deploy-gate", name: "Deploy Gate" };
+
+interface DirectoryHost {
+  serverId: string;
+  port: number;
+  waitForDetailServed: (listingId: string) => Promise<void>;
+}
+
+type Registry = Awaited<ReturnType<typeof startRegistry>>;
+
+/** The commit message is what makes one registry's copy of the plugin differ from another's. */
+async function provideRegistry(
+  { commitMessage, ownListings = [] }: { commitMessage: string; ownListings?: ListingSpec[] },
+  provide: (registry: Registry) => Promise<void>,
+): Promise<void> {
+  const root = await mkdtemp(path.join(tmpdir(), "paseo-plugin-directory-"));
+  const registry = await startRegistry(await createListedPlugin(root, commitMessage), ownListings);
+  try {
+    await provide(registry);
+  } finally {
+    await registry.close();
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+async function provideDirectoryHost(
+  registry: Registry,
+  provide: (host: DirectoryHost) => Promise<void>,
+): Promise<void> {
+  const host = await startHostDaemon({
+    version: appPackage.version,
+    pluginRegistryUrl: registry.url,
+  });
+  try {
+    await provide({
+      serverId: host.serverId,
+      port: host.port,
+      waitForDetailServed: registry.waitForDetailServed,
+    });
+  } finally {
+    await host.dispose();
+  }
+}
+
+export const test = base.extend<{
+  pluginRegistry: Registry;
+  directoryHost: DirectoryHost;
+  /** Another host on the same registry. */
+  otherDirectoryHost: DirectoryHost;
+  /** A host on a registry of its own: the same plugin at another commit, and one more plugin. */
+  forkedDirectoryHost: DirectoryHost;
+}>({
+  pluginRegistry: async ({ e2eWorker }, provide) => {
     void e2eWorker;
-    const root = await mkdtemp(path.join(tmpdir(), "paseo-plugin-directory-"));
-    const registry = await startRegistry(await createListedPlugin(root));
-    try {
-      const host = await startHostDaemon({
-        version: appPackage.version,
-        pluginRegistryUrl: registry.url,
-      });
-      try {
-        await provide({ serverId: host.serverId, port: host.port });
-      } finally {
-        await host.dispose();
-      }
-    } finally {
-      await registry.close();
-      await rm(root, { recursive: true, force: true });
-    }
+    await provideRegistry({ commitMessage: "initial" }, provide);
+  },
+  directoryHost: async ({ pluginRegistry }, provide) => {
+    await provideDirectoryHost(pluginRegistry, provide);
+  },
+  otherDirectoryHost: async ({ pluginRegistry }, provide) => {
+    await provideDirectoryHost(pluginRegistry, provide);
+  },
+  forkedDirectoryHost: async ({ e2eWorker }, provide) => {
+    void e2eWorker;
+    await provideRegistry(
+      {
+        commitMessage: "forked",
+        ownListings: [
+          [FORKED_LISTING.id, FORKED_LISTING.name, "Holds a deploy until its checks pass.", 1300],
+        ],
+      },
+      (registry) => provideDirectoryHost(registry, provide),
+    );
   },
 });
 
-async function createListedPlugin(root: string) {
+async function createListedPlugin(root: string, commitMessage: string) {
   const repository = path.join(root, "repository");
   execFileSync("git", ["init", "-b", "main", repository], { stdio: "ignore" });
   await writeFile(
@@ -78,7 +135,7 @@ async function createListedPlugin(root: string) {
       },
     ).trim();
   git("add", "-A");
-  git("commit", "-m", "initial");
+  git("commit", "-m", commitMessage);
   const date = "2026-10-03T00:00:00.000Z";
   const commit = git("rev-parse", "HEAD");
   return {
@@ -108,7 +165,10 @@ async function createListedPlugin(root: string) {
         icon: "changelog",
       },
     ],
-    funding: [{ platform: "github", url: "https://github.com/sponsors/acme" }],
+    funding: [
+      { platform: "github", url: "https://github.com/sponsors/acme" },
+      { platform: "kofi", url: "https://ko-fi.com/acme" },
+    ],
     scorecardSummary: {
       health: { grade: "excellent" },
       review: { status: "passed", score: 4, noteCount: 0 },
@@ -122,8 +182,16 @@ async function createListedPlugin(root: string) {
   };
 }
 
-function createRelatedFixtures(date: string) {
-  const specs = [
+/** Only the detail document's README says this, so seeing it means the overview rendered. */
+function relatedOverview(name: unknown) {
+  return `What ${name} does once it is installed.`;
+}
+
+type ListingSpec = readonly [id: string, name: string, description: string, installs: number];
+
+function createRelatedFixtures(date: string, ownListings: readonly ListingSpec[]) {
+  const specs: ListingSpec[] = [
+    ...ownListings,
     [
       "acme/pr-radar",
       "PR Radar",
@@ -160,33 +228,53 @@ function createRelatedFixtures(date: string) {
       "Shows live token usage and session pacing in the sidebar.",
       650,
     ],
-  ] as const;
-  return specs.map(([id, name, description, installs]) => ({
-    id,
-    name,
-    description,
-    license: "MIT",
-    categories: ["tools"],
-    author: { github: "acme", name: "Acme" },
-    repository: { url: `https://github.com/${id}` },
-    artifact: { kind: "git", remote: `https://github.com/${id}.git`, commit: "a".repeat(40) },
-    scorecardSummary: {
-      health: { grade: "good" },
-      review: { status: "passed", score: 4, noteCount: 0 },
-    },
-    media: [],
-    submittedAt: date,
-    reviewedAt: date,
-    updatedAt: date,
-    publishedAt: date,
-    installs,
-  }));
+  ];
+  return specs.map(([id, name, description, installs]) => {
+    const entry: Record<string, unknown> = {
+      id,
+      name,
+      description,
+      license: "MIT",
+      categories: ["tools"],
+      author:
+        id === "acme/pr-radar"
+          ? {
+              github: "acme",
+              name: "Acme",
+              bio: "Building developer workflow plugins for Paseo.",
+              website: "https://acme.dev",
+            }
+          : { github: "acme", name: "Acme" },
+      repository: { url: `https://github.com/${id}` },
+      artifact: { kind: "git", remote: `https://github.com/${id}.git`, commit: "a".repeat(40) },
+      scorecardSummary: {
+        health: { grade: "good" },
+        review: { status: "passed", score: 4, noteCount: 0 },
+      },
+      media: [],
+      submittedAt: date,
+      reviewedAt: date,
+      updatedAt: date,
+      publishedAt: date,
+      installs,
+    };
+    return entry;
+  });
 }
 
-async function startRegistry(listing: Record<string, unknown>) {
+const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+
+async function startRegistry(
+  listing: Record<string, unknown>,
+  ownListings: readonly ListingSpec[],
+) {
   const date = "2026-10-03T00:00:00.000Z";
   const commit = (listing.artifact as { commit: string }).commit;
-  const related = createRelatedFixtures(date);
+  const related = createRelatedFixtures(date, ownListings);
+  const prRadar = related.find((entry) => entry.id === "acme/pr-radar")!;
   const detailDocument = {
     ...listing,
     readme: `# ${LISTING.name}\n\n${LISTING.overview}\n\n## Capabilities\n\n- Adds a lightweight review checklist panel to every workspace.\n- Works across Desktop, Web, and Mobile without extra setup.`,
@@ -274,7 +362,7 @@ async function startRegistry(listing: Record<string, unknown>) {
       registry: { name: "Local", url: "http://127.0.0.1" },
       categories: [{ slug: "tools", label: "Tools" }],
       plugins: [listing, ...related],
-      featured: [],
+      featured: ["acme/pr-radar"],
       generatedAt: date,
     },
     [`/plugins/${LISTING.id}.json`]: detailDocument,
@@ -282,23 +370,61 @@ async function startRegistry(listing: Record<string, unknown>) {
   for (const item of related) {
     documents[`/plugins/${item.id}.json`] = {
       ...item,
-      readme: `# ${item.name}\n\n${item.description}`,
+      readme: `# ${item.name}\n\n${relatedOverview(item.name)}`,
     };
   }
+  const servedDetails = new Set<string>();
+  const detailWaiters = new Map<string, Array<() => void>>();
+  const markDetailServed = (requestUrl: string | undefined) => {
+    const match = requestUrl ? /^\/plugins\/(.+)\.json$/.exec(requestUrl) : null;
+    if (!match) return;
+    const id = match[1]!;
+    servedDetails.add(id);
+    const waiters = detailWaiters.get(id);
+    if (waiters) {
+      detailWaiters.delete(id);
+      for (const resolve of waiters) resolve();
+    }
+  };
   const server = createServer((request, response) => {
+    if (request.url === "/media/en.png" || request.url === "/media/zh-CN.png") {
+      response.writeHead(200, { "Content-Type": "image/png" }).end(PNG_1X1);
+      return;
+    }
     const document = request.url ? documents[request.url] : undefined;
     if (!document) {
       response.writeHead(404).end();
       return;
     }
     response.setHeader("Content-Type", "application/json");
-    response.end(JSON.stringify(document));
+    response.end(JSON.stringify(document), () => markDetailServed(request.url));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing registry address");
+  const origin = `http://127.0.0.1:${address.port}`;
+  prRadar.media = [`${origin}/media/en.png`];
+  prRadar.translations = {
+    "zh-CN": { name: "PR 雷达", media: [`${origin}/media/zh-CN.png`] },
+  };
+  (documents["/plugins/acme/pr-radar.json"] as Record<string, unknown>).media = prRadar.media;
+  (documents["/plugins/acme/pr-radar.json"] as Record<string, unknown>).translations =
+    prRadar.translations;
   return {
-    url: `http://127.0.0.1:${address.port}`,
+    url: origin,
+    /** Puts another commit of the listing in the directory, as a maintainer would. */
+    publish: (nextCommit: string) => {
+      const artifact = { ...(listing.artifact as object), commit: nextCommit };
+      documents[`/plugins/${LISTING.id}.json`] = { ...detailDocument, artifact };
+    },
+    waitForDetailServed: (listingId: string) => {
+      if (servedDetails.has(listingId)) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const list = detailWaiters.get(listingId) ?? [];
+        list.push(resolve);
+        detailWaiters.set(listingId, list);
+      });
+    },
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -311,13 +437,9 @@ function browseTab(page: Page) {
   return page.getByRole("button", { name: "Browse", exact: true });
 }
 
-/** A host with no plugins opens Plugins on Browse. */
+/** With the directory's host as the only one, which has no plugins, Plugins opens on Browse. */
 export async function openDirectory(page: Page, host: { serverId: string; port: number }) {
-  await gotoAppShell(page);
-  await addConnectedHostAndReload(page, { ...host, label: "Plugin directory" });
-  await openSettings(page);
-  await selectSettingsHost(page, host.serverId);
-  await openHostSection(page, host.serverId, "plugins");
+  await openPluginsWithHosts(page, [{ ...host, label: "Plugin directory" }]);
   await expect(browseTab(page)).toHaveAttribute("aria-selected", "true");
   await expect(listingRow(page)).toContainText(LISTING.description);
 }
@@ -328,6 +450,7 @@ export async function installListingFromRow(page: Page) {
   const sheet = page.getByTestId("plugin-install-sheet");
   await expect(sheet).toContainText("Acme");
   await sheet.getByTestId("plugin-install-confirm").click();
+  await approveClientPluginsInUi(page, ["directory-example"]);
   await expect(listingRow(page).getByTestId(`plugin-uninstall-${LISTING.id}`)).toBeVisible({
     timeout: 60_000,
   });
@@ -343,6 +466,15 @@ export async function openListingPage(page: Page) {
   await listingRow(page).getByText(LISTING.name, { exact: true }).click();
   await expect(pluginPageName(page)).toHaveText(LISTING.name);
   await expect(page.getByText(LISTING.overview, { exact: true })).toBeVisible();
+}
+
+export async function openForkedListing(page: Page) {
+  await page
+    .getByTestId(`plugin-listing-${FORKED_LISTING.id}`)
+    .filter({ visible: true })
+    .getByText(FORKED_LISTING.name, { exact: true })
+    .click();
+  await expect(pluginPageName(page)).toHaveText(FORKED_LISTING.name);
 }
 
 /**
@@ -362,8 +494,9 @@ export async function uninstallFromPage(page: Page) {
 export async function installFromPage(page: Page) {
   await page.getByTestId(`plugin-install-${LISTING.id}`).filter({ visible: true }).click();
   await page.getByTestId("plugin-install-confirm").click();
+  await approveClientPluginsInUi(page, ["directory-example"]);
   await expect(
-    page.getByRole("button", { name: `Actions for ${LISTING.name}`, exact: true }),
+    page.getByRole("switch", { name: `${LISTING.name}: Disable`, exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 }
 
@@ -371,4 +504,79 @@ export async function openFromInstalledTab(page: Page) {
   await page.getByRole("button", { name: "Back to plugins", exact: true }).click();
   await selectInstalledTab(page);
   await openPluginPage(page, LISTING.name, "directory-example");
+}
+
+/** Hovering a related plugin fetches its page before the click. */
+export async function openRelatedPlugin(
+  page: Page,
+  { waitForDetailServed }: { waitForDetailServed: (listingId: string) => Promise<void> },
+) {
+  const relatedCard = page.getByTestId("plugin-related-acme/pr-radar").filter({ visible: true });
+  await relatedCard.hover();
+  await waitForDetailServed("acme/pr-radar");
+  await relatedCard.click();
+  await expect(pluginPageName(page)).toHaveText("PR Radar");
+  await expect(page.getByText(relatedOverview("PR Radar"), { exact: true })).toBeVisible();
+}
+
+export async function goBackToListing(page: Page) {
+  await page.goBack();
+  await expect(pluginPageName(page)).toHaveText(LISTING.name);
+}
+
+/** A narrow desktop split moves the sidebar facts behind a Details tab. */
+export async function openListingInNarrowWindow(page: Page) {
+  await page
+    .getByRole("button", { name: "Back to plugins", exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(listingRow(page)).toBeVisible();
+  await page.setViewportSize({ width: 920, height: 960 });
+  await page
+    .getByTestId("plugin-listing-acme/commit-diff")
+    .filter({ visible: true })
+    .getByText("Commit Diff", { exact: true })
+    .click();
+  await expect(pluginPageName(page)).toHaveText("Commit Diff");
+  await expect(page.getByText(relatedOverview("Commit Diff"), { exact: true })).toBeVisible();
+  await expect(page.getByTestId("plugin-page-tab-details").filter({ visible: true })).toBeVisible();
+}
+
+/** Verifies featured card and detail media strip switch screenshots with the app language. */
+export async function verifyLocalizedMediaInDirectory(
+  page: Page,
+  host: { serverId: string; port: number },
+) {
+  await openDirectory(page, host);
+  const enCard = page.getByTestId("plugin-featured-acme/pr-radar").filter({ visible: true });
+  await expect(enCard.locator("img").first()).toHaveAttribute("src", /\/media\/en\.png$/);
+
+  await enCard.click();
+  await expect(pluginPageName(page)).toHaveText("PR Radar");
+  await expect(
+    page.getByRole("button", { name: "Open image", exact: true }).locator("img"),
+  ).toHaveAttribute("src", /\/media\/en\.png$/);
+
+  await page
+    .getByRole("button", { name: "Back to plugins", exact: true })
+    .filter({ visible: true })
+    .click();
+  await openSettings(page);
+  await openSettingsSection(page, "general");
+  await page.getByRole("button", { name: "System", exact: true }).click();
+  await page.getByRole("menuitem", { name: "简体中文 - Simplified Chinese", exact: true }).click();
+  await expect(page.getByText("语言", { exact: true }).first()).toBeVisible();
+
+  await openHostPlugins(page);
+  await page.getByTestId("plugin-tab-browse").filter({ visible: true }).click();
+
+  const zhCard = page.getByTestId("plugin-featured-acme/pr-radar").filter({ visible: true });
+  await expect(zhCard).toContainText("PR 雷达");
+  await expect(zhCard.locator("img").first()).toHaveAttribute("src", /\/media\/zh-CN\.png$/);
+
+  await zhCard.click();
+  await expect(pluginPageName(page)).toHaveText("PR 雷达");
+  await expect(
+    page.getByRole("button", { name: "打开图片", exact: true }).locator("img"),
+  ).toHaveAttribute("src", /\/media\/zh-CN\.png$/);
 }

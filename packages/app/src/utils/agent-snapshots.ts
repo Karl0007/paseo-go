@@ -27,13 +27,20 @@ function normalizeTurn(
   lastUserMessageAt: Date | null,
 ): TurnLiveness {
   const activeTurn = normalizeActiveTurn(snapshot, lastUserMessageAt);
-  return activeTurn
-    ? { phase: "open", ...activeTurn, cancellationRequestId: null }
-    : TURN_LIVENESS_IDLE;
+  if (activeTurn) {
+    return { phase: "open", ...activeTurn, cancellationRequestId: null };
+  }
+  if (snapshot.nextTurnPending) {
+    return { phase: "pending_next", cancellationRequestId: null };
+  }
+  return TURN_LIVENESS_IDLE;
 }
 
-function projectActiveTurn(agent: Agent): Pick<AgentSnapshotPayload, "activeTurn"> {
+function projectActiveTurn(
+  agent: Agent,
+): Pick<AgentSnapshotPayload, "activeTurn" | "nextTurnPending"> {
   if (agent.turn.phase === "idle") return { activeTurn: null };
+  if (agent.turn.phase === "pending_next") return { activeTurn: null, nextTurnPending: true };
   if (agent.turn.turnId === null) return {};
   return {
     activeTurn: {
@@ -57,6 +64,24 @@ export function derivePendingPermissionKey(
   return `${agentId}:${fallbackId}`;
 }
 
+function projectPaseoGoAgentFields(agent: Agent): Partial<AgentSnapshotPayload> {
+  // COMPAT(agentOwnership)/COMPAT(agentOrigin)/COMPAT(subagentActivity): Paseo Go
+  // B8-CACHE / B9-SUBACT — projected back out so replica-cache round-trips and
+  // directory reconciliation keep ownership/origin/activeSubagents inputs.
+  return {
+    ...(agent.ownership !== undefined ? { ownership: agent.ownership } : {}),
+    ...(agent.externalLooksActive !== undefined
+      ? { externalLooksActive: agent.externalLooksActive }
+      : {}),
+    ...(agent.origin !== undefined ? { origin: agent.origin } : {}),
+    ...(agent.activeSubagents !== undefined ? { activeSubagents: agent.activeSubagents } : {}),
+  };
+}
+
+function parseOptionalIsoDate(value: string | null | undefined): Date | null {
+  return value ? new Date(value) : null;
+}
+
 export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
   return {
     id: agent.id,
@@ -72,6 +97,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     lastUserMessageAt: agent.lastUserMessageAt?.toISOString() ?? null,
     status: agent.status,
     backgroundWork: agent.backgroundWork,
+    waitingOn: agent.waitingOn,
     ...projectActiveTurn(agent),
     capabilities: agent.capabilities,
     currentModeId: agent.currentModeId,
@@ -85,24 +111,7 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
     ...(agent.lastError ? { lastError: agent.lastError } : {}),
     title: agent.title,
     labels: agent.labels,
-    // COMPAT(agentOwnership)/COMPAT(agentOrigin): Paseo Go B8-CACHE (batch-8 F25) —
-    // the ownership pair and the birth axis are projected back out so a replica-cache
-    // round-trip (and the directory reconciliation that consumes this projection)
-    // keeps the pill's inputs instead of stripping them to 未知. `!== undefined`
-    // rather than truthiness: `externalLooksActive: false` is a real state.
-    ...(agent.ownership !== undefined ? { ownership: agent.ownership } : {}),
-    ...(agent.externalLooksActive !== undefined
-      ? { externalLooksActive: agent.externalLooksActive }
-      : {}),
-    ...(agent.origin !== undefined ? { origin: agent.origin } : {}),
-    // COMPAT(subagentActivity): Paseo Go B9-SUBACT — projected back out so the
-    // directory replica's local entry matches the daemon's snapshot (fetch_agents
-    // entries carry the full AgentSnapshotPayload), and carried through the
-    // replica cache's StoredAgentSnapshotSchema on the B8-CACHE posture: the
-    // checkpoint consumes THIS projection, so a cache that stripped the field
-    // while the checkpoint kept it would suppress the catch-up upsert and the
-    // 「子任务×N」 badge would die across every cold start.
-    ...(agent.activeSubagents !== undefined ? { activeSubagents: agent.activeSubagents } : {}),
+    ...projectPaseoGoAgentFields(agent),
     ...(agent.metadata ? { metadata: agent.metadata } : {}),
     requiresAttention: agent.requiresAttention ?? false,
     attentionReason: agent.attentionReason ?? null,
@@ -115,13 +124,9 @@ export function projectAgentSnapshot(agent: Agent): AgentSnapshotPayload {
 export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId: string) {
   const createdAt = new Date(snapshot.createdAt);
   const updatedAt = new Date(snapshot.updatedAt);
-  const lastUserMessageAt = snapshot.lastUserMessageAt
-    ? new Date(snapshot.lastUserMessageAt)
-    : null;
-  const attentionTimestamp = snapshot.attentionTimestamp
-    ? new Date(snapshot.attentionTimestamp)
-    : null;
-  const archivedAt = snapshot.archivedAt ? new Date(snapshot.archivedAt) : null;
+  const lastUserMessageAt = parseOptionalIsoDate(snapshot.lastUserMessageAt);
+  const attentionTimestamp = parseOptionalIsoDate(snapshot.attentionTimestamp);
+  const archivedAt = parseOptionalIsoDate(snapshot.archivedAt);
   const parent = getParentAddressFromLabels(snapshot.labels, serverId);
   const parentAgentId = parent?.serverId === serverId ? parent.agentId : null;
   // COMPAT(agentTurnIdentity): added in v0.2.6, remove after 2027-01-31 once daemon floor >= v0.2.6.
@@ -135,6 +140,7 @@ export function normalizeAgentSnapshot(snapshot: AgentSnapshotPayload, serverId:
     provider: snapshot.provider,
     status: snapshot.status,
     backgroundWork: snapshot.backgroundWork,
+    waitingOn: snapshot.waitingOn,
     turn,
     createdAt,
     updatedAt,

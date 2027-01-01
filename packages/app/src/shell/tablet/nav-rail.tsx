@@ -13,7 +13,9 @@
 // component test must keep React in scope — the import-session-sheet pattern.
 import React, { useCallback, useMemo } from "react";
 import { router } from "expo-router";
-import { FolderTree, MessageCircle, User } from "lucide-react-native";
+import FolderTree from "lucide-react-native/icons/folder-tree";
+import MessageCircle from "lucide-react-native/icons/message-circle";
+import User from "lucide-react-native/icons/user";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";

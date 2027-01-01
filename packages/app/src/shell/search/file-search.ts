@@ -6,7 +6,11 @@
 // which now serves ONLY the Tier-1-RPC-failure / old-daemon fallback; (b) the
 // pure matcher the fallback filters with. The UI hint states the narrower
 // scope whenever `fallback` is on.
-import { WORKSPACE_EXPLORER_STATE_PREFIX } from "@/file-explorer/state-keys";
+import {
+  ROOT_EXPLORER_STATE_PREFIX,
+  WORKSPACE_EXPLORER_STATE_PREFIX,
+} from "@/file-explorer/state-keys";
+import { workspaceRefFromKey } from "@/workspace/ref";
 import { normalizeSearchQuery } from "./query";
 
 /** Structural slice of the official ExplorerEntry the matcher needs. */
@@ -52,18 +56,21 @@ export interface FileSearchExplorerState {
 
 /**
  * Store-key contract half of the search index (C13-F1): flatten every loaded
- * directory listing per workspace. Only `workspace:{id}` states participate —
- * the preview needs a workspaceId, so `root:` states are skipped. The keys come
- * from `buildWorkspaceExplorerStateKey` (shared module), so writer and reader
- * cannot drift silently.
+ * directory listing per workspace. Upstream v0.23 keys `fileExplorer` by
+ * `WorkspaceRef.key` (`${serverId}:${workspaceId}`); legacy `workspace:{id}`
+ * keys are still accepted, while `root:` states are skipped because the preview
+ * requires a workspaceId.
  */
 export function collectBrowsedWorkspaces(
   fileExplorer: ReadonlyMap<string, FileSearchExplorerState>,
 ): { workspaceId: string; entries: FileSearchEntry[] }[] {
   const out: { workspaceId: string; entries: FileSearchEntry[] }[] = [];
   for (const [stateKey, explorer] of fileExplorer) {
-    if (!stateKey.startsWith(WORKSPACE_EXPLORER_STATE_PREFIX)) continue;
-    const workspaceId = stateKey.slice(WORKSPACE_EXPLORER_STATE_PREFIX.length);
+    if (stateKey.startsWith(ROOT_EXPLORER_STATE_PREFIX)) continue;
+    const workspaceId = stateKey.startsWith(WORKSPACE_EXPLORER_STATE_PREFIX)
+      ? stateKey.slice(WORKSPACE_EXPLORER_STATE_PREFIX.length)
+      : (workspaceRefFromKey(stateKey)?.workspaceId ?? null);
+    if (!workspaceId) continue;
     const entries: FileSearchEntry[] = [];
     for (const directory of explorer.directories.values()) {
       entries.push(...directory.entries);

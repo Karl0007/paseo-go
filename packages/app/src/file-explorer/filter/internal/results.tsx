@@ -5,9 +5,9 @@ import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useOverlayFlatListScrollbar } from "@/components/ui/overlay-scrollbar/use-overlay-flat-list-scrollbar";
-import { useFetchQuery } from "@/data/query";
+import { useHostQuery } from "@/data/host-query";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useSessionStore } from "@/stores/session-store";
+import { useHostRuntimeClient, useHostRuntimeConnectionStatus } from "@/runtime/host-runtime";
 import type { Theme } from "@/styles/theme";
 import { toErrorMessage } from "@/utils/error-messages";
 import { resolveFileFilterView, type FileFilterMatch, type FileFilterResponse } from "./model";
@@ -40,13 +40,16 @@ export function FileFilterResults({
   renderMatch: (match: FileFilterMatch, index: number) => ReactElement;
 }): ReactElement {
   const { t } = useTranslation();
-  const client = useSessionStore((state) => state.sessions[serverId]?.client ?? null);
+  const client = useHostRuntimeClient(serverId);
+  const connectionStatus = useHostRuntimeConnectionStatus(serverId);
+  const canFetch = Boolean(client && connectionStatus === "online");
+  const isHostUnavailable = connectionStatus === "offline" || connectionStatus === "error";
   const debouncedQuery = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
-  const search = useFetchQuery({
+  const search = useHostQuery({
+    serverId,
     queryKey: [FILE_FILTER_QUERY_KEY, serverId, workspaceRoot, debouncedQuery],
-    queryFn: async (): Promise<FileFilterResponse> => {
-      if (!client) throw new Error(t("workspace.terminal.hostDisconnected"));
-      const payload = await client.getDirectorySuggestions({
+    read: async (hostClient): Promise<FileFilterResponse> => {
+      const payload = await hostClient.getDirectorySuggestions({
         cwd: workspaceRoot,
         query: debouncedQuery,
         includeFiles: true,
@@ -60,11 +63,15 @@ export function FileFilterResults({
     staleTimeMs: 0,
     retry: false,
   });
+  const queryError = search.error && debouncedQuery === query ? toErrorMessage(search.error) : null;
   const view = resolveFileFilterView({
     query,
     response: search.data,
-    error: search.error && debouncedQuery === query ? toErrorMessage(search.error) : null,
+    error:
+      queryError ??
+      (!canFetch && isHostUnavailable ? t("workspace.terminal.hostDisconnected") : null),
     isFetching: search.isFetching,
+    isOffline: !canFetch,
     showHiddenFiles,
   });
 
@@ -75,7 +82,9 @@ export function FileFilterResults({
     [renderMatch],
   );
   const { refetch } = search;
-  const handleRetry = useCallback(() => void refetch(), [refetch]);
+  const handleRetry = useCallback(() => {
+    if (canFetch) void refetch();
+  }, [canFetch, refetch]);
 
   if (view.status === "results") {
     return (
@@ -114,7 +123,7 @@ export function FileFilterResults({
       {view.status === "error" ? (
         <>
           <Text style={styles.errorText}>{view.message}</Text>
-          <Button variant="outline" size="sm" onPress={handleRetry}>
+          <Button variant="outline" size="sm" disabled={!canFetch} onPress={handleRetry}>
             {t("workspace.fileExplorer.actions.retry")}
           </Button>
         </>

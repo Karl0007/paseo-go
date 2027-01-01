@@ -19,16 +19,14 @@ import { router, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  Archive,
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Inbox,
-  RotateCw,
-  Search,
-} from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import Check from "lucide-react-native/icons/check";
+import ChevronDown from "lucide-react-native/icons/chevron-down";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
+import Inbox from "lucide-react-native/icons/inbox";
+import RotateCw from "lucide-react-native/icons/rotate-cw";
+import Search from "lucide-react-native/icons/search";
 import * as Haptics from "expo-haptics";
 import { Button } from "@/components/ui/button";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -39,7 +37,7 @@ import {
   resolveProvidersToFetch,
 } from "@/components/import-session-sheet-view-model";
 import { useProvidersSnapshot } from "@/hooks/use-providers-snapshot";
-import { buildSettingsSectionRoute } from "@/utils/host-routes";
+import { buildSettingsHostsRoute } from "@/utils/host-routes";
 import { useHostProjects } from "@/projects/host-projects";
 import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { useToast } from "@/contexts/toast-context";
@@ -483,7 +481,7 @@ export default function ShellImportScreen() {
   }, []);
   const handleAddHost = useCallback(() => {
     setHostSheetOpen(false);
-    router.push(buildSettingsSectionRoute("hosts"));
+    router.push(buildSettingsHostsRoute());
   }, []);
   const handleHostSheetClose = useCallback(() => setHostSheetOpen(false), []);
 
@@ -757,12 +755,12 @@ export default function ShellImportScreen() {
       status ? (
         <ImportStatusBlock
           message={t(status.key, status.params)}
-          showSpinner={listState.status === "loading" && rows.length === 0 && Boolean(client)}
-          showRetry={listState.status === "error" && Boolean(client)}
+          showSpinner={status.key === "import.status.loading"}
+          showRetry={status.key === "import.status.failed"}
           onRetry={handleRefresh}
         />
       ) : null,
-    [client, handleRefresh, listState.status, rows.length, status, t],
+    [handleRefresh, status, t],
   );
   const listFooter = useMemo(
     () =>

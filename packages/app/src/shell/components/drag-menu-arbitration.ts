@@ -39,13 +39,60 @@
 // 8px is also decideLongPressMove's own drag slop, so the armed path and the
 // relay share one "the finger clearly means to drag" threshold.
 //
-// Pre-arm and armed movement decisions delegate to the official sidebar
-// arbitration function, so scroll takeover, swipe takeover and tap-cancel keep
-// byte-identical semantics with the upstream hook; this module adds the
-// menu_open phase, the relay edge, and terminal phases (a `list_owns` touch
-// never flips back — the upstream flag soup could re-arm mid-gesture, this
-// machine cannot).
-import { decideLongPressMove } from "@/utils/sidebar-gesture-arbitration";
+// Pre-arm and armed movement decisions use the same directional slop and
+// dominance rules previously shared with upstream's sidebar arbitration helper
+// (inlined here after upstream removed `sidebar-gesture-arbitration` in v0.23);
+// this module adds the menu_open phase, the relay edge, and terminal phases (a
+// `list_owns` touch never flips back — the upstream flag soup could re-arm
+// mid-gesture, this machine cannot).
+
+type LongPressMoveDecision =
+  | "none"
+  | "cancel_long_press"
+  | "vertical_scroll"
+  | "horizontal_swipe"
+  | "start_drag";
+
+function decideLongPressMove(input: {
+  dragArmed: boolean;
+  didStartDrag: boolean;
+  startPoint: { x: number; y: number } | null;
+  currentPoint: { x: number; y: number };
+  cancelSlopPx?: number;
+  scrollSlopPx?: number;
+  swipeSlopPx?: number;
+  directionalDominanceRatio?: number;
+  dragSlopPx?: number;
+}): LongPressMoveDecision {
+  const cancelSlopPx = input.cancelSlopPx ?? 10;
+  const scrollSlopPx = input.scrollSlopPx ?? 6;
+  const swipeSlopPx = input.swipeSlopPx ?? 8;
+  const directionalDominanceRatio = input.directionalDominanceRatio ?? 1.5;
+  const dragSlopPx = input.dragSlopPx ?? 8;
+
+  if (!input.startPoint || input.didStartDrag) {
+    return "none";
+  }
+
+  const dx = input.currentPoint.x - input.startPoint.x;
+  const dy = input.currentPoint.y - input.startPoint.y;
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+  const distance = Math.sqrt(dx * dx + dy * dy);
+  const clearlyVertical = absDy >= absDx * directionalDominanceRatio;
+  const clearlyHorizontal = absDx >= absDy * directionalDominanceRatio;
+
+  if (!input.dragArmed) {
+    if (clearlyVertical && absDy > scrollSlopPx) {
+      return "vertical_scroll";
+    }
+    if (clearlyHorizontal && absDx > swipeSlopPx) {
+      return "horizontal_swipe";
+    }
+    return distance > cancelSlopPx ? "cancel_long_press" : "none";
+  }
+  return distance > dragSlopPx ? "start_drag" : "none";
+}
 
 export const DRAG_ARM_DELAY_MS = 180;
 export const DRAG_ARM_STATIONARY_SLOP_PX = 4;

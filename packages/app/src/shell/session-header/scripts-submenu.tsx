@@ -10,7 +10,8 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
-import { Play, Square } from "lucide-react-native";
+import Play from "lucide-react-native/icons/play";
+import Square from "lucide-react-native/icons/square";
 import { ContextMenuItem } from "@/components/ui/context-menu";
 import { useToast } from "@/contexts/toast-context";
 import { useSessionStore, type WorkspaceDescriptor } from "@/stores/session-store";

@@ -13,16 +13,14 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  ChevronLeft,
-  Download,
-  FileArchive,
-  FileText,
-  Film,
-  MoreVertical,
-  Share2,
-  Star,
-} from "lucide-react-native";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import Download from "lucide-react-native/icons/download";
+import FileArchive from "lucide-react-native/icons/file-archive";
+import FileText from "lucide-react-native/icons/file-text";
+import Film from "lucide-react-native/icons/film";
+import MoreVertical from "lucide-react-native/icons/ellipsis-vertical";
+import Share2 from "lucide-react-native/icons/share-2";
+import Star from "lucide-react-native/icons/star";
 import { Button } from "@/components/ui/button";
 import { FilePane } from "@/file-pane/pane";
 import { useFileDownload } from "@/hooks/use-file-download";
@@ -94,7 +92,6 @@ function FileCard({
       </View>
       <Button
         variant="default"
-        
         onPress={onDownload}
         testID={`${testID}-download`}
         style={styles.cardButton}
@@ -104,7 +101,6 @@ function FileCard({
       </Button>
       <Button
         variant="outline"
-        
         onPress={onShare}
         testID={`${testID}-share`}
         style={styles.cardButton}

@@ -20,16 +20,14 @@
 import { useCallback, useMemo, useEffect, type ReactElement } from "react";
 import { withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import {
-  Archive,
-  ArchiveRestore,
-  PenLine,
-  Pin,
-  PinOff,
-  RefreshCw,
-  Square,
-  Trash2,
-} from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import ArchiveRestore from "lucide-react-native/icons/archive-restore";
+import PenLine from "lucide-react-native/icons/pen-line";
+import Pin from "lucide-react-native/icons/pin";
+import PinOff from "lucide-react-native/icons/pin-off";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
+import Square from "lucide-react-native/icons/square";
+import Trash2 from "lucide-react-native/icons/trash";
 import { BackHandler, Platform, View, type ViewStyle } from "react-native";
 import { create } from "zustand";
 import {

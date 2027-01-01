@@ -2,6 +2,7 @@
 // 跨 host 去重排序 / 上限截断。
 import { afterEach, describe, expect, it } from "vitest";
 import { buildWorkspaceExplorerStateKey } from "@/file-explorer/state-keys";
+import { workspaceRef } from "@/workspace/ref";
 import {
   useSessionStore,
   type AgentFileExplorerState,
@@ -153,6 +154,16 @@ const C13F1_SERVER_ID = "c13f1-server";
 describe("collectBrowsedWorkspaces (C13-F1 writer↔reader contract)", () => {
   afterEach(() => {
     useSessionStore.getState().clearSession(C13F1_SERVER_ID);
+  });
+
+  it("reads back WorkspaceRef keys written by upstream FileExplorerPane", () => {
+    const ref = workspaceRef(C13F1_SERVER_ID, "wks_27fe");
+    const browsed = collectBrowsedWorkspaces(
+      new Map([[ref.key, explorerStateWith([explorerFile("BUILD.md", "paseo-go/BUILD.md")])]]),
+    );
+    expect(browsed).toHaveLength(1);
+    expect(browsed![0]!.workspaceId).toBe("wks_27fe");
+    expect(browsed![0]!.entries.map((entry) => entry.path)).toEqual(["paseo-go/BUILD.md"]);
   });
 
   it("reads back exactly the keys buildWorkspaceExplorerStateKey writes", () => {

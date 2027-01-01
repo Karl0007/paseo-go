@@ -23,6 +23,47 @@ export interface AggregatedAgentsResult {
 const NO_AGENT_MAPS: Record<string, Map<string, Agent> | undefined> = Object.freeze({});
 const NO_AGENTS: AggregatedAgent[] = [];
 
+function buildAggregatedAgent(
+  agent: Agent,
+  serverId: string,
+  serverLabel: string,
+): AggregatedAgent {
+  return {
+    id: agent.id,
+    serverId,
+    serverLabel,
+    title: agent.title ?? null,
+    status: agent.status,
+    backgroundWork: agent.backgroundWork,
+    waitingOn: agent.waitingOn,
+    turn: agent.turn,
+    lastActivityAt: agent.lastActivityAt,
+    cwd: agent.cwd,
+    workspaceId: agent.workspaceId,
+    provider: agent.provider,
+    pendingPermissionCount: agent.pendingPermissions.length,
+    requiresAttention: agent.requiresAttention,
+    attentionReason: agent.attentionReason,
+    attentionTimestamp: agent.attentionTimestamp,
+    archivedAt: agent.archivedAt,
+    createdAt: agent.createdAt,
+    labels: agent.labels,
+    projectPlacement: agent.projectPlacement,
+    // COMPAT(agentLastMessagePreview): Paseo Go B4-ROW — the shell chat row's
+    // subtitle reads the last-message pair; the official UI ignores it.
+    lastMessagePreview: agent.lastMessagePreview ?? null,
+    lastMessageRole: agent.lastMessageRole ?? null,
+    // COMPAT(agentOwnership): Paseo Go B4-OWNERSHIP — the shell chat row /
+    // session header read the ownership pair; the official UI ignores it.
+    ownership: agent.ownership ?? null,
+    externalLooksActive: agent.externalLooksActive ?? null,
+    origin: agent.origin,
+    // COMPAT(subagentActivity): Paseo Go B9-SUBACT — the row's 「子任务×N」
+    // badge reads this; as-is like `origin`.
+    activeSubagents: agent.activeSubagents,
+  };
+}
+
 export function useAggregatedAgents(options?: {
   includeArchived?: boolean;
   demand?: boolean;
@@ -95,43 +136,7 @@ export function useAggregatedAgents(options?: {
         if (agent.background || (!includeArchived && agent.archivedAt)) {
           continue;
         }
-        const nextAgent: AggregatedAgent = {
-          id: agent.id,
-          serverId,
-          serverLabel,
-          title: agent.title ?? null,
-          status: agent.status,
-          backgroundWork: agent.backgroundWork,
-          turn: agent.turn,
-          lastActivityAt: agent.lastActivityAt,
-          cwd: agent.cwd,
-          workspaceId: agent.workspaceId,
-          provider: agent.provider,
-          pendingPermissionCount: agent.pendingPermissions.length,
-          requiresAttention: agent.requiresAttention,
-          attentionReason: agent.attentionReason,
-          attentionTimestamp: agent.attentionTimestamp,
-          archivedAt: agent.archivedAt,
-          createdAt: agent.createdAt,
-          labels: agent.labels,
-          projectPlacement: agent.projectPlacement,
-          // COMPAT(agentLastMessagePreview): Paseo Go B4-ROW — the shell chat row's
-          // subtitle reads the last-message pair; the official UI ignores it.
-          lastMessagePreview: agent.lastMessagePreview ?? null,
-          lastMessageRole: agent.lastMessageRole ?? null,
-          // COMPAT(agentOwnership): Paseo Go B4-OWNERSHIP — the shell chat row /
-          // session header read the ownership pair; the official UI ignores it.
-          ownership: agent.ownership ?? null,
-          externalLooksActive: agent.externalLooksActive ?? null,
-          // Passed through as-is (no `?? null`): `undefined` and `null` are the same
-          // answer to the pill — the host never reported a birth — and this memo is
-          // already at the complexity ceiling.
-          origin: agent.origin,
-          // COMPAT(subagentActivity): Paseo Go B9-SUBACT — the row's 「子任务×N」
-          // badge reads this; as-is like `origin` (`undefined`/`null`/0 all mean
-          // "no badge", and `equal` keeps identity churn out of the memo).
-          activeSubagents: agent.activeSubagents,
-        };
+        const nextAgent = buildAggregatedAgent(agent, serverId, serverLabel);
         const cacheKey = `${serverId}:${agent.id}`;
         const prev = prevAgentsRef.current.get(cacheKey);
         // Preserve object identity when fields are unchanged so callers can use
@@ -142,8 +147,8 @@ export function useAggregatedAgents(options?: {
 
     // Sort by: running agents first, then by most recent activity
     allAgents.sort((left, right) => {
-      const leftRunning = left.turn.phase === "open";
-      const rightRunning = right.turn.phase === "open";
+      const leftRunning = left.turn.phase !== "idle";
+      const rightRunning = right.turn.phase !== "idle";
       if (leftRunning && !rightRunning) {
         return -1;
       }

@@ -1,14 +1,12 @@
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import {
   appendFileSync,
   mkdirSync,
-  mkdtempSync,
   renameSync,
-  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -112,14 +110,14 @@ let work = "";
 const services: TranscriptWatchService[] = [];
 
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "transcript-watch-"));
+  work = createTempDirSync("transcript-watch-", { cleanup: "manual" });
 });
 
 afterEach(() => {
   for (const service of services.splice(0)) {
     service.stop();
   }
-  rmSync(work, { recursive: true, force: true });
+  removeTempDirSync(work);
 });
 
 interface Harness {

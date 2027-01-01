@@ -17,7 +17,7 @@ import type { FilesScreenTab } from "@/shell/files/files-tabs";
 import {
   buildHostWorkspaceOpenRoute,
   buildHostWorkspaceRoute,
-  buildSettingsSectionRoute,
+  buildSettingsHostsRoute,
 } from "@/utils/host-routes";
 
 /** Root-stack group names (expo-router directory names, no leading slash). */
@@ -131,5 +131,5 @@ export const OFFICIAL = {
   // 连接新主机: the official add-host intent (settings screen + AddHostMethodModal,
   // direct/SSH/pair-link). Works with hosts already present, unlike /welcome which
   // only offers the connect cards on first run.
-  addHost: () => buildSettingsSectionRoute("hosts"),
+  addHost: () => buildSettingsHostsRoute(),
 } as const;

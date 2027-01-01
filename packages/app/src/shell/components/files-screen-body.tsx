@@ -27,16 +27,14 @@ import { router, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import {
-  AlertTriangle,
-  ChevronLeft,
-  FileQuestion,
-  Search,
-  SearchX,
-  Star,
-  StarOff,
-  X,
-} from "lucide-react-native";
+import AlertTriangle from "lucide-react-native/icons/triangle-alert";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import FileQuestion from "lucide-react-native/icons/file-question-mark";
+import Search from "lucide-react-native/icons/search";
+import SearchX from "lucide-react-native/icons/search-x";
+import Star from "lucide-react-native/icons/star";
+import StarOff from "lucide-react-native/icons/star-off";
+import X from "lucide-react-native/icons/x";
 import * as Clipboard from "expo-clipboard";
 import { ChangesSurface } from "@/git/diff-pane";
 import { CommitsSection } from "@/git/commits-section/commits-section";
@@ -50,8 +48,8 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
 import { useHostRuntimeClient, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore, type ExplorerEntry } from "@/stores/session-store";
-import { useFileExplorerActions } from "@/hooks/use-file-explorer-actions";
-import { buildWorkspaceExplorerStateKey } from "@/file-explorer/state-keys";
+import { updateWorkspaceExplorerState } from "@/file-explorer/workspace-tree";
+import { parseWorkspaceRef, type WorkspaceRef } from "@/workspace/ref";
 import { parentExplorerPath } from "@/utils/explorer-paths";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { FILES_ROUTE_SEGMENT, shellPreviewHref } from "@/shell/routes";
@@ -419,20 +417,15 @@ export function FilesScreenBody({
   }, [search.active]);
 
   // ---- shared file wiring ------------------------------------------------------
-  const workspaceStateKey = useMemo(
-    () => buildWorkspaceExplorerStateKey({ workspaceId, workspaceRoot: rootPath }),
-    [workspaceId, rootPath],
+  const workspaceTarget = useMemo<WorkspaceRef | null>(
+    () => parseWorkspaceRef({ serverId, workspaceId }),
+    [serverId, workspaceId],
   );
   const explorerState = useSessionStore((state) =>
-    serverId && workspaceStateKey
-      ? state.sessions[serverId]?.fileExplorer.get(workspaceStateKey)
+    workspaceTarget
+      ? state.sessions[workspaceTarget.serverId]?.fileExplorer.get(workspaceTarget.key)
       : undefined,
   );
-  const { selectExplorerEntry } = useFileExplorerActions({
-    serverId,
-    workspaceId,
-    workspaceRoot: rootPath,
-  });
   const selectedEntry = useMemo<ExplorerEntry | null>(() => {
     const selectedPath = explorerState?.selectedEntryPath;
     if (!explorerState || !selectedPath) return null;
@@ -479,7 +472,13 @@ export function FilesScreenBody({
     },
     [addToChat, serverId, workspaceId, rootPath],
   );
-  const handleClearSelection = useCallback(() => selectExplorerEntry(null), [selectExplorerEntry]);
+  const handleClearSelection = useCallback(() => {
+    if (!workspaceTarget) return;
+    updateWorkspaceExplorerState(workspaceTarget, (state) => ({
+      ...state,
+      selectedEntryPath: null,
+    }));
+  }, [workspaceTarget]);
 
   // diff 段: the ChangesSurface state the official sidebar lifts the same way
   // (collapsed file/folder paths survive tab round-trips; the pane itself owns
@@ -764,6 +763,10 @@ function FilesTabPanels({
   onCommitPress: (sha: string) => void;
 }) {
   const diffActive = activeTab === "diff" && !searchActive;
+  const workspaceTarget = useMemo<WorkspaceRef | null>(
+    () => parseWorkspaceRef({ serverId, workspaceId }),
+    [serverId, workspaceId],
+  );
   return (
     <View style={[styles.panels, searchActive && styles.panelsHidden]}>
       <RetainedPanel active={activeTab === "files" && !searchActive}>
@@ -789,12 +792,11 @@ function FilesTabPanels({
       </RetainedPanel>
       {visited.diff ? (
         <RetainedPanel active={diffActive}>
-          {hasWorkspace && serverId ? (
+          {hasWorkspace && workspaceTarget ? (
             <ChangesSurface
-              serverId={serverId}
-              workspaceId={workspaceId}
+              workspace={workspaceTarget}
+              tabId={`shell-files-diff:${workspaceTarget.key}`}
               cwd={rootPath}
-              enabled={diffActive}
               onOpenFile={onOpenFile}
               onAddToChat={onAddToChat}
               state={changesState}
@@ -863,11 +865,14 @@ function FilesPaneState({
   onOpenFile: (path: string) => void;
   onAddToChat: (path: string) => void;
 }) {
-  if (hasWorkspace && serverId)
+  const workspaceTarget = useMemo<WorkspaceRef | null>(
+    () => parseWorkspaceRef({ serverId, workspaceId }),
+    [serverId, workspaceId],
+  );
+  if (hasWorkspace && workspaceTarget)
     return (
       <FileExplorerPane
-        serverId={serverId}
-        workspaceId={workspaceId}
+        workspace={workspaceTarget}
         workspaceRoot={rootPath}
         onOpenFile={onOpenFile}
         onAddToChat={onAddToChat}

@@ -1,5 +1,5 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
+import { appendFileSync, mkdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,13 +7,11 @@ import type { AgentSnapshotPayload } from "@getpaseo/protocol/messages";
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { createTestAgentClient } from "../test-utils/fake-agent-client.js";
 import { AgentManager } from "./agent-manager.js";
-import { AgentStorage, type StoredAgentRecord } from "./agent-storage.js";
+import type { StoredAgentRecord } from "./agent-storage.js";
+import { TestAgentStorage as AgentStorage } from "../test-utils/agent-storage.js";
 import { IMPORTED_PROVIDER_SESSION_LABEL } from "@getpaseo/protocol/agent-labels";
-import {
-  buildStoredAgentPayload,
-  toAgentListItemPayload,
-  toAgentPayload,
-} from "./agent-projections.js";
+import { toAgentListItemPayload, toAgentPayload } from "./agent-projections.js";
+import { projectTestStoredAgent } from "./test-utils/agent-projector.js";
 import type {
   AgentClient,
   AgentPersistenceHandle,
@@ -42,6 +40,11 @@ import {
 
 const DEAD = { processAlive: false };
 const LIVE = { processAlive: true };
+
+async function readTimelineItems(manager: AgentManager, agentId: string) {
+  const result = await manager.fetchTimeline(agentId, { direction: "tail", limit: 200 });
+  return result.rows.map((row) => row.item);
+}
 
 describe("deriveAgentOwnershipValue", () => {
   it("reports paseo while the daemon holds the session with no foreign evidence", () => {
@@ -354,7 +357,7 @@ function claudeLine(role: "user" | "assistant", text: string, uuid: string): str
 
 describe("AgentManager ownership accounting", () => {
   it("escalates when a foreign resume re-emits a byte-identical notification row (B10-MOUNTNOISE)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-mount-"));
+    const work = createTempDirSync("agent-ownership-mount-", { cleanup: "manual" });
     const configDir = join(work, "claude-config");
     const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = configDir;
@@ -397,7 +400,7 @@ describe("AgentManager ownership accounting", () => {
       appendFileSync(transcript, claudeLine("assistant", mount, "m2"));
       await manager.sweepTranscriptWatch();
       await manager.flush();
-      const mountRows = (await manager.getTimeline(agent.id)).filter(
+      const mountRows = (await readTimelineItems(manager, agent.id)).filter(
         (item) => item.type === "assistant_message" && item.text === mount,
       );
       expect(mountRows).toHaveLength(2);
@@ -407,7 +410,7 @@ describe("AgentManager ownership accounting", () => {
       await manager.sweepTranscriptWatch();
       await manager.flush();
       expect(
-        (await manager.getTimeline(agent.id)).filter(
+        (await readTimelineItems(manager, agent.id)).filter(
           (item) => item.type === "assistant_message" && item.text === mount,
         ),
       ).toHaveLength(2);
@@ -423,7 +426,7 @@ describe("AgentManager ownership accounting", () => {
   });
 
   it("releases to none, escalates to external on a foreign write, and re-acquires on resume", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-"));
+    const work = createTempDirSync("agent-ownership-", { cleanup: "manual" });
     const configDir = join(work, "claude-config");
     const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = configDir;
@@ -440,6 +443,8 @@ describe("AgentManager ownership accounting", () => {
     const unsubscribe = manager.subscribe((event) => {
       if (event.type === "agent_state") {
         states.push(toAgentPayload(event.agent));
+      } else if (event.type === "stored_agent_updated") {
+        states.push(projectTestStoredAgent(event.record, { validProviders: ["claude"] }));
       }
     });
 
@@ -483,7 +488,7 @@ describe("AgentManager ownership accounting", () => {
         // not blink to 未知 while a turn is running.
         origin: "launch",
       });
-      expect(buildStoredAgentPayload(record!, ["claude"], (_provider, own) => own ?? {})).toMatchObject({
+      expect(projectTestStoredAgent(record!, { validProviders: ["claude"] })).toMatchObject({
         ownership: "external",
         lastMessagePreview: "continued at the desk",
         origin: "launch",
@@ -505,12 +510,12 @@ describe("AgentManager ownership accounting", () => {
       } else {
         process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
       }
-      rmSync(work, { recursive: true, force: true });
+      removeTempDirSync(work);
     }
   });
 
   it("never escalates a provider whose transcript it cannot locate", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-blind-"));
+    const work = createTempDirSync("agent-ownership-blind-", { cleanup: "manual" });
     const logger = createTestLogger();
     const storage = new AgentStorage(join(work, "agents"), logger);
     const manager = new AgentManager({
@@ -531,7 +536,7 @@ describe("AgentManager ownership accounting", () => {
       expect(record?.ownership).toBe("none");
     } finally {
       manager.stopTranscriptWatch();
-      rmSync(work, { recursive: true, force: true });
+      removeTempDirSync(work);
     }
   });
 });
@@ -552,23 +557,25 @@ describe("agentOrigin projection (B6-OWN-HEAL birth axis)", () => {
   it("answers launch for a record the import screen never stamped", () => {
     // The F19 case: pre-B4 records carry no ownership observation, which is why the
     // pill used to have nothing to say. Birth is the fact that always answers.
-    expect(buildStoredAgentPayload(storedWithLabels({}), ["claude"], (_provider, own) => own ?? {}).origin).toBe("launch");
+    expect(
+      projectTestStoredAgent(storedWithLabels({}), { validProviders: ["claude"] }).origin,
+    ).toBe("launch");
   });
 
   it("answers import for a session the import screen adopted", () => {
     const imported = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "true" });
-    expect(buildStoredAgentPayload(imported, ["claude"], (_provider, own) => own ?? {}).origin).toBe("import");
+    expect(projectTestStoredAgent(imported, { validProviders: ["claude"] }).origin).toBe("import");
   });
 
   it("reads the stamp, not a lookalike value", () => {
     // `isImportedProviderSession` is literal "true"; anything else stays launch.
     const forged = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "TRUE" });
-    expect(buildStoredAgentPayload(forged, ["claude"], (_provider, own) => own ?? {}).origin).toBe("launch");
+    expect(projectTestStoredAgent(forged, { validProviders: ["claude"] }).origin).toBe("launch");
   });
 
   it("carries the axis through the list projection (MCP list_agents parity)", () => {
     const imported = storedWithLabels({ [IMPORTED_PROVIDER_SESSION_LABEL]: "true" });
-    const payload = buildStoredAgentPayload(imported, ["claude"], (_provider, own) => own ?? {});
+    const payload = projectTestStoredAgent(imported, { validProviders: ["claude"] });
     expect(toAgentListItemPayload(payload).origin).toBe("import");
   });
 });
@@ -683,14 +690,14 @@ function createHarness(
       } else {
         process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
       }
-      rmSync(work, { recursive: true, force: true });
+      removeTempDirSync(work);
     },
   };
 }
 
 describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
   it("does not read a failed turn's own transcript bytes back as an external write (R4-01)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-failed-turn-"));
+    const work = createTempDirSync("agent-ownership-failed-turn-", { cleanup: "manual" });
     const { client, crash } = createCrashableClaudeClient();
     const harness = createHarness(work, client);
     try {
@@ -723,7 +730,7 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
       await harness.manager.sweepTranscriptWatch();
       await harness.manager.flush();
 
-      const retryRows = (await harness.manager.getTimeline(agent.id)).filter(
+      const retryRows = (await readTimelineItems(harness.manager, agent.id)).filter(
         (item) => item.type === "user_message" && item.text === "retry — Emit a turn failure",
       );
       expect(retryRows).toHaveLength(1);
@@ -745,7 +752,7 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
   });
 
   it("persists the baseline a discovery attach establishes (R4-03)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-discovery-baseline-"));
+    const work = createTempDirSync("agent-ownership-discovery-baseline-", { cleanup: "manual" });
     const harness = createHarness(work);
     const updatedAt = new Date(Date.now() - 60_000).toISOString();
     try {
@@ -783,7 +790,7 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
   });
 
   it("does not bump updatedAt for a meta-row-only transcript advance (R4-04)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-meta-row-"));
+    const work = createTempDirSync("agent-ownership-meta-row-", { cleanup: "manual" });
     const harness = createHarness(work);
     const updatedAt = new Date(Date.now() - 60_000).toISOString();
     try {
@@ -819,7 +826,7 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
   });
 
   it("does not arm the external pending when the dedup belt swallows every row (R4-33)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-dedup-badge-"));
+    const work = createTempDirSync("agent-ownership-dedup-badge-", { cleanup: "manual" });
     const { client, crash } = createCrashableClaudeClient();
     const harness = createHarness(work, client);
     try {
@@ -847,7 +854,7 @@ describe("AgentManager transcript byte attribution (R4-01/03/04)", () => {
       await harness.manager.sweepTranscriptWatch();
       await harness.manager.flush();
       expect(
-        (await harness.manager.getTimeline(agent.id)).filter(
+        (await readTimelineItems(harness.manager, agent.id)).filter(
           (item) => item.type === "user_message" && item.text === "Emit a turn failure",
         ),
       ).toHaveLength(1);
@@ -921,7 +928,7 @@ function createLivenessClaudeClient(): {
 
 describe("AgentManager process-liveness reporting (isAlive)", () => {
   it("settles a dead provider process and lets the foreign write escalate immediately", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-liveness-"));
+    const work = createTempDirSync("agent-ownership-liveness-", { cleanup: "manual" });
     const { client, crash, setAlive } = createLivenessClaudeClient();
     const harness = createHarness(work, client);
     let agentId: string | null = null;
@@ -960,10 +967,10 @@ describe("AgentManager process-liveness reporting (isAlive)", () => {
   });
 
   it("keeps the claim when the process answers alive, and keeps the inference when it cannot answer", async () => {
-    const liveWork = mkdtempSync(join(tmpdir(), "agent-ownership-liveness-alive-"));
+    const liveWork = createTempDirSync("agent-ownership-liveness-alive-", { cleanup: "manual" });
     const live = createLivenessClaudeClient();
     const liveHarness = createHarness(liveWork, live.client);
-    const blindWork = mkdtempSync(join(tmpdir(), "agent-ownership-liveness-blind-"));
+    const blindWork = createTempDirSync("agent-ownership-liveness-blind-", { cleanup: "manual" });
     const blind = createCrashableClaudeClient();
     const blindHarness = createHarness(blindWork, blind.client);
     let liveAgentId: string | null = null;
@@ -1040,7 +1047,7 @@ function waitForRunning(manager: AgentManager, agentId: string): Promise<void> {
 
 describe("AgentManager live-idle transcript watching (B9-WATCH2, F33)", () => {
   it("flips a held-open session to external·running when the terminal writes it", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-idle-"));
+    const work = createTempDirSync("agent-ownership-live-idle-", { cleanup: "manual" });
     const harness = createHarness(work);
     let agentId: string | null = null;
     try {
@@ -1079,7 +1086,7 @@ describe("AgentManager live-idle transcript watching (B9-WATCH2, F33)", () => {
   });
 
   it("advances the row timestamp when the terminal writes visible rows into a held session (F35)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-idle-time-"));
+    const work = createTempDirSync("agent-ownership-live-idle-time-", { cleanup: "manual" });
     const harness = createHarness(work);
     let agentId: string | null = null;
     try {
@@ -1123,7 +1130,7 @@ describe("AgentManager live-idle transcript watching (B9-WATCH2, F33)", () => {
   });
 
   it("never attributes the daemon's own bytes: busy is set before the first write (race 1)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-idle-busy-"));
+    const work = createTempDirSync("agent-ownership-live-idle-busy-", { cleanup: "manual" });
     const harness = createHarness(work);
     let agentId: string | null = null;
     try {
@@ -1179,7 +1186,7 @@ describe("AgentManager live-idle transcript watching (B9-WATCH2, F33)", () => {
   });
 
   it("the next acquire re-pins paseo after a flip (race 2: correction)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-idle-acquire-"));
+    const work = createTempDirSync("agent-ownership-live-idle-acquire-", { cleanup: "manual" });
     const harness = createHarness(work);
     let agentId: string | null = null;
     try {
@@ -1226,7 +1233,7 @@ describe("AgentManager live-idle transcript watching (B9-WATCH2, F33)", () => {
 
 describe("AgentManager subagent-tree contagion (B9-SUBACT)", () => {
   it("flips a released omp agent on an active child tree and persists the count", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-subagent-tree-"));
+    const work = createTempDirSync("agent-ownership-subagent-tree-", { cleanup: "manual" });
     const harness = createHarness(work);
     try {
       const transcript = join(work, "sessions", "parent.jsonl");
@@ -1273,7 +1280,7 @@ describe("AgentManager subagent-tree contagion (B9-SUBACT)", () => {
       expect(stored?.updatedAt).toBe(record.updatedAt);
 
       // The badge input reaches the wire payload the shell reads.
-      expect(buildStoredAgentPayload(stored!, ["omp"], (_provider, own) => own ?? {}).activeSubagents).toBe(1);
+      expect(projectTestStoredAgent(stored!, { validProviders: ["omp"] }).activeSubagents).toBe(1);
 
       // The import overlay answers live for the observed child, and stays out
       // of everything else (the parent row keeps its own scan estimate).
@@ -1356,14 +1363,14 @@ function createOmpHarness(work: string, transcript: string) {
     manager,
     cleanup: () => {
       manager.stopTranscriptWatch();
-      rmSync(work, { recursive: true, force: true });
+      removeTempDirSync(work);
     },
   };
 }
 
 describe("AgentManager self-written tree baseline (B9-01)", () => {
   it("keeps a live-idle agent's own fresh child tree silent: paseo, idle, no count", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-self-tree-"));
+    const work = createTempDirSync("agent-ownership-self-tree-", { cleanup: "manual" });
     const transcript = join(work, "sessions", "2026-10-02_self.jsonl");
     mkdirSync(dirname(transcript), { recursive: true });
     writeFileSync(transcript, ompSessionHeader(work));
@@ -1405,7 +1412,7 @@ describe("AgentManager self-written tree baseline (B9-01)", () => {
   });
 
   it("keeps the released close-attach silent on the same own-child shape", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-self-close-"));
+    const work = createTempDirSync("agent-ownership-self-close-", { cleanup: "manual" });
     const transcript = join(work, "sessions", "2026-10-02_close.jsonl");
     mkdirSync(dirname(transcript), { recursive: true });
     writeFileSync(transcript, ompSessionHeader(work));
@@ -1439,7 +1446,7 @@ describe("AgentManager self-written tree baseline (B9-01)", () => {
 
 describe("AgentManager live self-child (F36)", () => {
   it("keeps a live-idle agent's own child writing AFTER the attach floor silent too (F36)", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-child-"));
+    const work = createTempDirSync("agent-ownership-live-child-", { cleanup: "manual" });
     const transcript = join(work, "sessions", "2026-10-03_running.jsonl");
     mkdirSync(dirname(transcript), { recursive: true });
     writeFileSync(transcript, ompSessionHeader(work));
@@ -1522,7 +1529,7 @@ describe("AgentManager cross-entry count decay (B9-02)", () => {
   }
 
   it("tells a persisted 3 → 0 when every child decayed while no entry existed", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-count-decay-"));
+    const work = createTempDirSync("agent-ownership-count-decay-", { cleanup: "manual" });
     const harness = createHarness(work);
     try {
       const { transcript, header } = staleTree(work);
@@ -1549,7 +1556,7 @@ describe("AgentManager cross-entry count decay (B9-02)", () => {
   });
 
   it("keeps the zero-report posture for a legacy record without a persisted count", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-count-legacy-"));
+    const work = createTempDirSync("agent-ownership-count-legacy-", { cleanup: "manual" });
     const harness = createHarness(work);
     try {
       const { transcript, header } = staleTree(work);
@@ -1572,14 +1579,19 @@ describe("AgentManager cross-entry count decay (B9-02)", () => {
 
 describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
   it("commits the stored decay to 0 with updatedAt untouched and the payload carrying 0", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-stored-decay-"));
+    const work = createTempDirSync("agent-ownership-stored-decay-", { cleanup: "manual" });
     const harness = createHarness(work, undefined, { transcriptChainFollowIntervalMs: 0 });
     const payloads: AgentSnapshotPayload[] = [];
     // The record id is not a UUID, so the subscription is global and filtered
-    // in the callback; `event.agent` is the snapshot, projected like the wire.
+    // in the callback; stored records emit `stored_agent_updated`, projected like the wire.
     const unsubscribe = harness.manager.subscribe((event) => {
       if (event.type === "agent_state" && event.agent.id === "agent-stored-decay") {
         payloads.push(toAgentPayload(event.agent));
+      } else if (
+        event.type === "stored_agent_updated" &&
+        event.record.id === "agent-stored-decay"
+      ) {
+        payloads.push(projectTestStoredAgent(event.record, { validProviders: ["omp"] }));
       }
     });
     try {
@@ -1631,7 +1643,7 @@ describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
   });
 
   it("re-emits agent_state when a live agent's child tree decays", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-live-decay-"));
+    const work = createTempDirSync("agent-ownership-live-decay-", { cleanup: "manual" });
     const transcript = join(work, "sessions", "2026-10-02_live.jsonl");
     mkdirSync(dirname(transcript), { recursive: true });
     const header = ompSessionHeader(work);
@@ -1657,11 +1669,14 @@ describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
       // self activity). Reach `external` the honest way first — a foreign row
       // in the MAIN transcript — then let the stranger-shaped children carry
       // the count, so the decay still exercises external·running → external.
-      appendFileSync(transcript, `${JSON.stringify({
-        type: "message",
-        id: "f-1",
-        message: { role: "assistant", content: [{ type: "text", text: "written elsewhere" }] },
-      })}\n`);
+      appendFileSync(
+        transcript,
+        `${JSON.stringify({
+          type: "message",
+          id: "f-1",
+          message: { role: "assistant", content: [{ type: "text", text: "written elsewhere" }] },
+        })}\n`,
+      );
 
       // A stranger's children under the held-open session, written past the
       // floor (the utimes stands in for the sweep gap without sleeping).
@@ -1705,7 +1720,7 @@ describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
     // The `settled` belt must honour `externalLooksActive`: an observation that
     // moves no value, no count and no row (a torn line after the terminal's
     // registry row is gone) still says 运行中 → 外部 and must reach subscribers.
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-ela-settle-"));
+    const work = createTempDirSync("agent-ownership-ela-settle-", { cleanup: "manual" });
     const harness = createHarness(work);
     const states: AgentSnapshotPayload[] = [];
     let unsubscribe: (() => void) | null = null;
@@ -1733,7 +1748,7 @@ describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
       await harness.manager.flush();
       expect(harness.manager.getAgent(agent.id)?.ownership.externalLooksActive).toBe(true);
 
-      rmSync(join(work, "claude-config", "sessions", `${process.pid}.json`));
+      unlinkSync(join(work, "claude-config", "sessions", `${process.pid}.json`));
       appendFileSync(transcript, '{"type":"assistant","uuid":"a9","message":');
       states.length = 0;
       await harness.manager.sweepTranscriptWatch();
@@ -1752,7 +1767,7 @@ describe("AgentManager subagent count decay commit and emit (B9-06)", () => {
 
 describe("AgentManager reload keeps the tree count (B9-11)", () => {
   it("carries the live count into the rebuilt agent and its record", async () => {
-    const work = mkdtempSync(join(tmpdir(), "agent-ownership-reload-count-"));
+    const work = createTempDirSync("agent-ownership-reload-count-", { cleanup: "manual" });
     const transcript = join(work, "sessions", "2026-10-02_reload.jsonl");
     mkdirSync(dirname(transcript), { recursive: true });
     const header = ompSessionHeader(work);

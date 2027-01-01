@@ -19,7 +19,7 @@ import Animated from "react-native-reanimated";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { ChevronRight } from "lucide-react-native";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import * as Haptics from "expo-haptics";
 import { ExternalLink } from "@/components/ui/external-link";
 import { useToast } from "@/contexts/toast-context";

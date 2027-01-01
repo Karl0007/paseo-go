@@ -1,47 +1,65 @@
 // R2-04 (拍板 2a) regression: the OFFICIAL compact form factor must resolve from
-// the RN-core window-dimensions subscription. Device evidence C31-F1: Unistyles'
-// `rt.breakpoint` never updates on a runtime rotation (Fabric re-layouts natively,
-// the JS subscription stays silent) — every useIsCompactFormFactor consumer kept
-// stale chrome mid-session. Baseline read rt.breakpoint (this suite fails on it:
-// the mocked window width changes nothing / the unistyles runtime is not booted);
-// the fixed hook follows useWindowDimensions in both directions.
+// the RN-core window-dimensions subscription (Dimensions / useWindowDimensions),
+// never Unistyles' stale `rt.breakpoint`. Upstream v0.23 migrated
+// `useIsCompactFormFactor()` onto `useIsCompactViewport()` (md floor = 600pt),
+// which listens to `Dimensions.addEventListener("change")` when mounted outside
+// AppShellLayoutProvider and updates reactively on rotation in both directions.
 // @vitest-environment jsdom
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const dimensions = vi.hoisted(() => ({ width: 375 }));
+const viewport = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = { width: 375, height: 812, fontScale: 1, scale: 1 };
+  return {
+    state,
+    listeners,
+    setWidth(width: number) {
+      state.width = width;
+      for (const listener of listeners) listener();
+    },
+  };
+});
 
 vi.mock("react-native", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
-  return { ...actual, useWindowDimensions: () => dimensions };
+  return {
+    ...actual,
+    useWindowDimensions: () => viewport.state,
+    Dimensions: {
+      get: () => viewport.state,
+      addEventListener: (_event: string, listener: () => void) => {
+        viewport.listeners.add(listener);
+        return { remove: () => viewport.listeners.delete(listener) };
+      },
+    },
+  };
 });
 
 import { useIsCompactFormFactor } from "@/constants/layout";
 
 describe("useIsCompactFormFactor (window-width source)", () => {
   it.each([
-    // 三档宽: phone portrait 375 / MatePad portrait 640 (sm) / landscape 1024 (lg),
-    // plus the md floor itself — compact is width < 720, md starts AT 720.
+    // Upstream v0.23 md floor = 600dp: phone portrait 375 / 599 → compact,
+    // 600 / MatePad portrait 640 / landscape 1024 → wide.
     [375, true],
-    [640, true],
-    [719, true],
-    [720, false],
+    [599, true],
+    [600, false],
+    [640, false],
     [1024, false],
   ])("width %idp → compact=%s", (width, compact) => {
-    dimensions.width = width;
+    viewport.setWidth(width);
     const { result } = renderHook(() => useIsCompactFormFactor());
     expect(result.current).toBe(compact);
   });
 
   it("a live rotation flips the verdict on re-render (no stale face)", () => {
-    dimensions.width = 375;
-    const { result, rerender } = renderHook(() => useIsCompactFormFactor());
+    viewport.setWidth(375);
+    const { result } = renderHook(() => useIsCompactFormFactor());
     expect(result.current).toBe(true);
-    dimensions.width = 1024;
-    rerender();
+    act(() => viewport.setWidth(1024));
     expect(result.current).toBe(false);
-    dimensions.width = 375;
-    rerender();
+    act(() => viewport.setWidth(375));
     expect(result.current).toBe(true);
   });
 });

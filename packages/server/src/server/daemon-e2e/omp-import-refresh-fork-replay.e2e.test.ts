@@ -1,6 +1,6 @@
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import pino from "pino";
@@ -56,6 +56,7 @@ function timelineText(entries: ReadonlyArray<{ item: { type: string; text?: stri
 // The same refresh must not archive or drop the agent from the directory.
 describe("daemon E2E - omp import refresh replays forked appends and keeps the agent listed", () => {
   let cwd: string;
+  let agentDir: string;
   let sessionFile: string;
   let daemon: TestPaseoDaemon | undefined;
   let client: DaemonClient | undefined;
@@ -63,8 +64,11 @@ describe("daemon E2E - omp import refresh replays forked appends and keeps the a
   const ompSessionId = randomUUID();
 
   beforeEach(() => {
-    cwd = mkdtempSync(path.join(tmpdir(), "omp-refresh-fork-"));
-    sessionFile = path.join(cwd, "ImportedFork.jsonl");
+    cwd = createTempDirSync("omp-refresh-fork-", { cleanup: "manual" });
+    agentDir = path.join(cwd, ".omp-agent");
+    const sessionsDir = path.join(agentDir, "sessions", "test");
+    mkdirSync(sessionsDir, { recursive: true });
+    sessionFile = path.join(sessionsDir, "ImportedFork.jsonl");
     writeFileSync(
       sessionFile,
       journalLines([
@@ -82,7 +86,7 @@ describe("daemon E2E - omp import refresh replays forked appends and keeps the a
     client = undefined;
     await daemon?.close().catch(() => undefined);
     daemon = undefined;
-    rmSync(cwd, { recursive: true, force: true });
+    removeTempDirSync(cwd);
   }, 60_000);
 
   test("refresh replays the forked probe turn and the agent stays in the directory", async () => {
@@ -90,7 +94,11 @@ describe("daemon E2E - omp import refresh replays forked appends and keeps the a
     const fakeOmp = new FakeOmp();
     daemon = await createTestPaseoDaemon({
       agentClients: {
-        omp: new OmpAgentClient({ logger, runtime: fakeOmp }),
+        omp: new OmpAgentClient({
+          logger,
+          runtime: fakeOmp,
+          runtimeSettings: { env: { PI_CODING_AGENT_DIR: agentDir } },
+        }),
       },
       providerOverrides: { omp: { enabled: true } },
       logger,
@@ -111,7 +119,7 @@ describe("daemon E2E - omp import refresh replays forked appends and keeps the a
     expect(beforeText).toContain("first hello");
     expect(beforeText).toContain("first reply");
     expect(beforeText).not.toContain("refresh probe");
-    const epochBefore = before.epoch;
+    const maxSeqBefore = before.window.maxSeq;
 
     // External `omp -r <file> -p probe` appended a turn onto the exit head,
     // then the daemon-side process disposed against the same parent, leaving a
@@ -139,7 +147,9 @@ describe("daemon E2E - omp import refresh replays forked appends and keeps the a
     expect(afterText).toContain("Reply with exactly: C35 refresh probe OK");
     expect(afterText).toContain("C35 refresh probe OK");
     expect(after.entries.length).toBeGreaterThan(before.entries.length);
-    expect(after.epoch).not.toBe(epochBefore);
+    // Upstream v0.23 reconcileProviderHistory appends suffix rows in-place
+    // (preserving the epoch for incremental sync) and advances window.maxSeq.
+    expect(after.window.maxSeq).toBeGreaterThan(maxSeqBefore);
 
     // Refresh alone must not archive the agent or drop it from the directory.
     const directory = await client.fetchAgents({ filter: { includeArchived: true } });

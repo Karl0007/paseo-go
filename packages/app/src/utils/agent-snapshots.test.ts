@@ -4,44 +4,41 @@ import { PARENT_AGENT_ID_LABEL } from "@getpaseo/protocol/agent-labels";
 import { isControlActive, readSelectOption } from "@/agent-controls/option-controls";
 import { normalizeAgentSnapshot, projectAgentSnapshot } from "./agent-snapshots";
 
+const BASE_SNAPSHOT: AgentSnapshotPayload = {
+  id: "agent-1",
+  provider: "codex",
+  cwd: "/repo",
+  model: null,
+  createdAt: "2026-04-20T00:00:00.000Z",
+  updatedAt: "2026-04-20T00:01:00.000Z",
+  lastUserMessageAt: null,
+  status: "idle",
+  capabilities: {
+    supportsStreaming: true,
+    supportsSessionPersistence: true,
+    supportsDynamicModes: true,
+    supportsMcpServers: true,
+    supportsReasoningStream: true,
+    supportsToolInvocations: true,
+  },
+  currentModeId: null,
+  availableModes: [],
+  pendingPermissions: [],
+  persistence: null,
+  title: null,
+  labels: {},
+};
+
 function createSnapshot(
   input: Partial<Omit<AgentSnapshotPayload, "labels">> & {
     labels?: Record<string, unknown>;
   } = {},
 ): AgentSnapshotPayload {
+  const { labels, ...rest } = input;
   return {
-    id: input.id ?? "agent-1",
-    provider: input.provider ?? "codex",
-    cwd: input.cwd ?? "/repo",
-    model: input.model ?? null,
-    createdAt: input.createdAt ?? "2026-04-20T00:00:00.000Z",
-    updatedAt: input.updatedAt ?? "2026-04-20T00:01:00.000Z",
-    lastUserMessageAt: input.lastUserMessageAt ?? null,
-    status: input.status ?? "idle",
-    activeTurn: input.activeTurn,
-    capabilities: input.capabilities ?? {
-      supportsStreaming: true,
-      supportsSessionPersistence: true,
-      supportsDynamicModes: true,
-      supportsMcpServers: true,
-      supportsReasoningStream: true,
-      supportsToolInvocations: true,
-    },
-    currentModeId: input.currentModeId ?? null,
-    availableModes: input.availableModes ?? [],
-    pendingPermissions: input.pendingPermissions ?? [],
-    persistence: input.persistence ?? null,
-    title: input.title ?? null,
-    labels: (input.labels ?? {}) as AgentSnapshotPayload["labels"],
-    // Absent unless the test asks for them, exactly like a pre-B4/B6 daemon payload.
-    ...(input.ownership !== undefined ? { ownership: input.ownership } : {}),
-    ...(input.externalLooksActive !== undefined
-      ? { externalLooksActive: input.externalLooksActive }
-      : {}),
-    ...(input.origin !== undefined ? { origin: input.origin } : {}),
-    ...(input.controls ? { controls: input.controls } : {}),
-    ...(input.options ? { options: input.options } : {}),
-    ...(input.sessionMetrics ? { sessionMetrics: input.sessionMetrics } : {}),
+    ...BASE_SNAPSHOT,
+    ...rest,
+    labels: (labels ?? {}) as AgentSnapshotPayload["labels"],
   };
 }
 

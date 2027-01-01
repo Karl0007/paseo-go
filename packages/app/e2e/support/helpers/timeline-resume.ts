@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { waitForNextPaint, waitForSentRowsToShow } from "./agent-stream";
 import type { installDaemonWebSocketGate } from "./daemon-websocket-gate";
 import { seedMockAgentWorkspace, type MockAgentWorkspace } from "./mock-agent";
 import { readReplicaCache } from "./replica-cache-storage";
@@ -175,18 +176,25 @@ export async function reopenWithFreshnessCheckUnanswered(
   await expect(page.getByRole("alert").filter({ hasText: "Updating messages" })).toBeVisible();
 }
 
+/** Reopens display-only history with the tail held until the app shows the outstanding update. */
+export async function reopenWithTimelineTailUnanswered({
+  page,
+  gate,
+  agentId,
+}: {
+  page: Page;
+  gate: DaemonWebSocketGate;
+  agentId: string;
+}): Promise<void> {
+  gate.holdTimelineResponses(agentId);
+  await page.reload();
+  await gate.waitForHeldTimelineResponse();
+  await expect(page.getByRole("alert").filter({ hasText: "Updating messages" })).toBeVisible();
+}
+
 export async function answerFreshnessCheck(page: Page, gate: DaemonWebSocketGate): Promise<void> {
   gate.releaseHeldClientRequest();
   await expect(page.getByRole("alert").filter({ hasText: "Updating messages" })).toHaveCount(0);
-}
-
-async function waitForNextPaint(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      }),
-  );
 }
 
 export async function hideTabAndReturn(page: Page): Promise<void> {
@@ -315,6 +323,66 @@ export async function restoreViewedTimelineWithLiveRowsFirst(
   gate.releaseHeldClientRequest();
 }
 
+/** Another client sends the prompt while this chat is open, and its reply starts to show. */
+export async function watchReplyStart(page: Page, agent: StreamingReplyAgent): Promise<void> {
+  await agent.client.sendAgentMessage(agent.agentId, agent.prompt);
+  await expect(assistantMessages(page)).toContainText("word10", { timeout: 30_000 });
+}
+
+async function readSavedReply(page: Page, agentId: string): Promise<string | undefined> {
+  const cache = await readReplicaCache(page);
+  const timeline = cache?.hosts
+    ?.flatMap((host) => host.timelines)
+    .find((entry) => entry.agentId === agentId);
+  return timeline?.items
+    ?.map((item) => (item.kind === "assistant_message" ? String(item.text) : ""))
+    .join("")
+    .trim();
+}
+
+/**
+ * Reloads mid-reply with live chunks reaching the chat before the catch-up page that holds them.
+ * Until that page arrives, the chat shows the reply as it was saved.
+ */
+export async function reloadWithLiveRowsFirst(
+  page: Page,
+  gate: DaemonWebSocketGate,
+  agent: StreamingReplyAgent,
+): Promise<void> {
+  // Saves are batched, so the chunks on screen reach storage about a second later.
+  await expect
+    .poll(() => readSavedReply(page, agent.agentId), { timeout: 15_000 })
+    .toContain("word10");
+  gate.holdNextClientRequest(TIMELINE_REQUEST);
+  await page.reload();
+  await gate.waitForHeldClientRequest();
+  // The gate also counted the chunks of the page before the reload.
+  const chunksBeforeWait = gate.getAgentStreamItemCount("assistant_message");
+  await expect(assistantMessages(page)).toHaveText([/^word0 word1 .*word10/]);
+  const saved = await assistantMessages(page).allInnerTexts();
+  await gate.waitForAgentStreamItem("assistant_message", chunksBeforeWait + 5);
+  await waitForSentRowsToShow(page);
+  expect(await assistantMessages(page).allInnerTexts()).toEqual(saved);
+  gate.releaseHeldClientRequest();
+}
+
+/**
+ * Waits for the whole reply to be saved, then reloads with the daemon silent about this chat, so
+ * only its saved copy can show.
+ */
+export async function reloadFromSavedCopy(
+  page: Page,
+  gate: DaemonWebSocketGate,
+  agent: StreamingReplyAgent,
+  reply: string,
+): Promise<void> {
+  // Saves are batched, so the last chunks reach storage about a second after they show.
+  await expect.poll(() => readSavedReply(page, agent.agentId), { timeout: 15_000 }).toBe(reply);
+  gate.holdNextServerMessage(SUBSCRIPTION_RESPONSE);
+  await page.reload();
+  await gate.waitForHeldServerMessage(SUBSCRIPTION_RESPONSE);
+}
+
 /** Stops the turn and returns the reply as the daemon recorded it. */
 export async function stopStreamingReply(agent: StreamingReplyAgent): Promise<string> {
   await agent.client.cancelAgent(agent.agentId);
@@ -327,7 +395,6 @@ export async function stopStreamingReply(agent: StreamingReplyAgent): Promise<st
 interface LoadingSurfaceRecord {
   loaderText: string[];
   spinnerYsByTestId: Record<string, number[]>;
-  sawUpdatingToast: boolean;
 }
 
 declare global {
@@ -340,7 +407,6 @@ function recordLoadingSurfaces(): void {
   const record: LoadingSurfaceRecord = {
     loaderText: [],
     spinnerYsByTestId: {},
-    sawUpdatingToast: false,
   };
   window.__loadingSurfaceRecord = record;
 
@@ -376,9 +442,6 @@ function recordLoadingSurfaces(): void {
         record.spinnerYsByTestId[testId] = list;
       }
     }
-    if (document.querySelector('[data-testid="agent-updating-toast"]') !== null) {
-      record.sawUpdatingToast = true;
-    }
   };
 
   const start = () => {
@@ -399,18 +462,20 @@ function recordLoadingSurfaces(): void {
 /** Records loading text, spinner Y positions, and any Updating messages toast from first paint. */
 export async function watchColdAndReloadLoadingSurfaces(page: Page): Promise<void> {
   await page.addInitScript(recordLoadingSurfaces);
+  await page.addInitScript(recordUpdatingToastTiming);
 }
 
-/** Asserts every loading surface stayed textless, unshifted, and free of Updating messages. */
+/** Checks loading geometry and verifies the toast waits for a slow daemon reply. */
 export async function expectCleanLoadingSurfaces(
   page: Page,
   gate: DaemonWebSocketGate,
   before: TimelineRequestCounts,
 ): Promise<void> {
-  await waitForNextPaint(page);
+  await gate.waitForServerMessage(TIMELINE_RESPONSE, before.fetches + 1);
+  await expect(page.getByRole("alert").filter({ hasText: "Updating messages" })).toHaveCount(0);
+  await expectToastWaitedForTheDaemon(page);
   const record = await page.evaluate(() => window.__loadingSurfaceRecord as LoadingSurfaceRecord);
   expect(record.loaderText, "loading states must not render visible text").toEqual([]);
-  expect(record.sawUpdatingToast, "Updating messages must not flash after chat loads").toBe(false);
   for (const [testId, ys] of Object.entries(record.spinnerYsByTestId)) {
     expect(
       ys.length,
@@ -423,23 +488,12 @@ export async function expectCleanLoadingSurfaces(
   ).toBe(0);
 }
 
-/** Waits until the persisted replica cache drops coverage to a display-only snapshot. */
-export async function waitForDisplayOnlyTimelineCache(
-  page: Page,
-  agent: LongTimelineAgent,
-): Promise<void> {
-  await expect
-    .poll(
-      async () => {
-        const cache = await readReplicaCache(page);
-        const timeline = cache?.hosts
-          ?.flatMap((host) => host.timelines)
-          .find((entry) => entry.agentId === agent.agentId);
-        return timeline?.items ? { items: timeline.items.length, range: timeline.range } : null;
-      },
-      { timeout: 15_000 },
-    )
-    .toMatchObject({ range: null });
+function visibleChat(page: Page) {
+  return page.getByTestId("agent-chat-scroll").filter({ visible: true }).first();
+}
+
+function assistantMessages(page: Page) {
+  return visibleChat(page).getByTestId("assistant-message");
 }
 
 export async function expectPromptAndWholeReply(
@@ -447,13 +501,12 @@ export async function expectPromptAndWholeReply(
   agent: StreamingReplyAgent,
   reply: string,
 ): Promise<void> {
-  const chat = page.getByTestId("agent-chat-scroll").filter({ visible: true }).first();
-  await expect(chat.getByText(agent.prompt, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(visibleChat(page).getByText(agent.prompt, { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
   await expect
-    .poll(
-      async () =>
-        (await chat.getByTestId("assistant-message").allInnerTexts()).map((text) => text.trim()),
-      { timeout: 30_000 },
-    )
+    .poll(async () => (await assistantMessages(page).allInnerTexts()).map((text) => text.trim()), {
+      timeout: 30_000,
+    })
     .toEqual([reply]);
 }

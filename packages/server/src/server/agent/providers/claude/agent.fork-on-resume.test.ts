@@ -1,11 +1,11 @@
+import { createTempDirSync, removeTempDirSync } from "../../../../test-utils/temp-dir.js";
 // RESEARCH-provider-dual-write ruling 2 (claude): an `external` session whose
 // external writer still looks alive must NOT be resumed in place — the next
 // resume picks the deepest branch of the transcript DAG, so paseo's own branch
 // would be dropped silently. The manager passes `forkOnResume` and the claude
 // provider turns it into the SDK's `forkSession` (CLI `--fork-session`), which
 // derives a new native session: both lines survive.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -19,7 +19,7 @@ const tempDirs: string[] = [];
 
 afterEach(() => {
   for (const directory of tempDirs.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
+    removeTempDirSync(directory);
   }
 });
 
@@ -65,7 +65,7 @@ async function buildOptionsThroughSdk(input: {
   resumeSessionId?: string;
   reportedSessionIds: string[];
 }): Promise<ClaudeOptions[]> {
-  const cwd = mkdtempSync(path.join(tmpdir(), "claude-fork-resume-"));
+  const cwd = createTempDirSync("claude-fork-resume-", { cleanup: "manual" });
   tempDirs.push(cwd);
   const configDir = path.join(cwd, "claude-config");
   mkdirSync(configDir, { recursive: true });

@@ -7,9 +7,17 @@
 import React from "react";
 import { render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MeScreenBody } from "@/shell/components/me-screen-body";
 import { WorkspaceScreenBody } from "@/shell/components/workspace-screen-body";
+
+// Upstream v0.23 indicator-motion uses the Web Animations API (`element.animate`),
+// which jsdom does not implement. Stub it so skeleton pulses mount cleanly.
+beforeAll(() => {
+  if (typeof HTMLElement !== "undefined" && typeof HTMLElement.prototype.animate !== "function") {
+    HTMLElement.prototype.animate = () => ({ cancel: () => {} }) as unknown as Animation;
+  }
+});
 
 // useAnimatedStyle 的输出在 jsdom 里就是一个普通 style 对象；42 是替身专属的位移值，
 // 屏体若没把它并进 swipeSurface 的 style，下面的断言拿不到 transform。

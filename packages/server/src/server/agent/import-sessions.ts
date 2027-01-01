@@ -7,7 +7,11 @@ import type {
   ManagedAgent,
   ManagedImportableProviderSession,
 } from "./agent-manager.js";
-import type { AgentStorage, StoredAgentRecord } from "./agent-storage.js";
+import {
+  providerSessionHandles,
+  type AgentStorage,
+  type StoredAgentRecord,
+} from "./agent-storage.js";
 import type { AgentPersistenceHandle, AgentProvider } from "./agent-sdk-types.js";
 import { ensureAgentLoaded, type AgentLoaderManager } from "./agent-loading.js";
 import { unarchiveAgentState } from "./agent-prompt.js";
@@ -39,15 +43,27 @@ type ImportAgentRequestMessage = z.infer<typeof ImportAgentRequestMessageSchema>
 const METADATA_GENERATION_PROMPT_PREFIX =
   "Generate metadata for a coding agent based on the user prompt.";
 const IMPORT_SESSION_SEARCH_SCAN_LIMIT = 500;
+
+type SessionStores = Partial<Pick<AgentManager, "getSessionStoreProviders">>;
+
+// A stable representative lets all aliases use the same handle key without
+// multiplying the listing window by the number of configured profiles.
+function sessionStoreId(manager: SessionStores, provider: AgentProvider): AgentProvider {
+  return manager.getSessionStoreProviders?.(provider)?.[0] ?? provider;
+}
+
 export type ImportSessionAgentManager = AgentLoaderManager &
+  SessionStores &
   Pick<
     AgentManager,
     | "archiveSnapshot"
     | "closeAgent"
-    | "getTimeline"
+    | "describeTimeline"
+    | "hasStoredHistory"
     | "importProviderSession"
     | "listImportableSessions"
     | "notifyAgentState"
+    | "reconcileProviderHistory"
     | "unarchiveSnapshot"
   >;
 
@@ -61,6 +77,7 @@ export interface NormalizedImportAgentRequest {
   providerHandleId: string;
   cwd?: string;
   workspaceId?: string;
+  newWorkspace?: boolean;
   labels?: Record<string, string>;
   requestId: string;
 }
@@ -83,10 +100,16 @@ export interface ListImportableProviderSessionsInput {
    * (or a session nobody observes) has none to give — the descriptors then keep
    * the scan's mtime estimate, which is exactly the card's unobserved posture.
    */
-  agentManager: Pick<AgentManager, "listAgents" | "listImportableSessions"> &
+  agentManager: SessionStores &
+    Pick<AgentManager, "listAgents" | "listImportableSessions"> &
     Partial<Pick<AgentManager, "subagentLiveState">>;
-  agentStorage: Pick<AgentStorage, "listAll">;
+  agentStorage:
+    | (Pick<AgentStorage, "readImportHoldings"> &
+        Partial<Pick<AgentStorage, "readAllImportClaims">>)
+    | { listAll: () => Promise<StoredAgentRecord[]> };
   providerSnapshotManager: Pick<ProviderSnapshotManager, "getProviderLabel">;
+  /** Optional session-scope predicate applied before sorting and pagination. */
+  allowsCwd?: (cwd: string) => boolean;
   /** Optional: the resume-chain walk warns when its depth cap truncates a live chain. */
   logger?: Logger;
 }
@@ -140,11 +163,15 @@ export function normalizeImportAgentRequest(
   if (!provider || !providerHandleId) {
     return { error: "Import requires providerId and providerHandleId" };
   }
+  if (msg.workspaceId && msg.newWorkspace) {
+    return { error: "Import targets either workspaceId or a new workspace, not both" };
+  }
   return {
     provider: provider as AgentProvider,
     providerHandleId,
     cwd: msg.cwd,
     workspaceId: msg.workspaceId,
+    newWorkspace: msg.newWorkspace,
     labels: msg.labels,
     requestId: msg.requestId,
   };
@@ -196,6 +223,9 @@ export async function listImportableProviderSessions(
   const candidates: ManagedImportableProviderSession[] = [];
   const matchesRequestCwd = request.cwd ? createRealpathAwarePathMatcher(request.cwd) : null;
   for (const session of listing.sessions) {
+    if (input.allowsCwd && !input.allowsCwd(session.cwd)) {
+      continue;
+    }
     if (matchesRequestCwd && !matchesRequestCwd(session.cwd)) {
       continue;
     }
@@ -209,7 +239,7 @@ export async function listImportableProviderSessions(
     }
     const existingFacts = findExistingAgentFacts(
       importedIndex,
-      session.provider,
+      sessionStoreId(agentManager, session.provider),
       session.providerHandleId,
     );
     if (existingFacts) {
@@ -251,7 +281,7 @@ export async function listImportableProviderSessions(
       if (includeExisting) {
         const facts = findExistingAgentFacts(
           importedIndex,
-          descriptor.provider,
+          sessionStoreId(agentManager, descriptor.provider),
           descriptor.providerHandleId,
         );
         if (facts) {
@@ -363,67 +393,38 @@ export async function importProviderSession(
   const key = await resolveProviderSessionImportMutationKey(input);
   return serializeProviderSessionImport(input.agentManager, key, async () => {
     const placement = await input.workspaceProvisioning.runInImportWorkspace(
-      { cwd, requestedWorkspaceId: input.request.workspaceId },
-      (workspace) => importProviderSessionNow(input, cwd, workspace.workspaceId),
+      {
+        cwd,
+        requestedWorkspaceId: input.request.workspaceId,
+        newWorkspace: input.request.newWorkspace,
+      },
+      (workspace, assertActive) =>
+        importProviderSessionNow(input, cwd, workspace.workspaceId, assertActive),
+      {
+        resolveTitle: (imported) =>
+          resolveImportedWorkspaceTitle(input.agentStorage, imported.snapshot),
+      },
     );
     return { ...placement.value, createdWorkspace: placement.createdWorkspace };
   });
 }
 
-async function importProviderSessionNow(
+async function resolveImportedWorkspaceTitle(
+  agentStorage: Pick<AgentStorage, "get">,
+  snapshot: ManagedAgent,
+): Promise<string | null> {
+  const stored = await agentStorage.get(snapshot.id);
+  const raw = stored?.title ?? snapshot.config.title ?? null;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+async function assertImportableProviderSession(
   input: ImportProviderSessionInput,
   cwd: string,
-  workspaceId: string,
-): Promise<ImportedProviderSession> {
-  const { provider, providerHandleId, labels } = input.request;
-
-  const currentRecords = await input.agentStorage.listByProviderSession(provider, providerHandleId);
-  const allMatchingRecords = await input.agentStorage.listByProviderSession(
-    provider,
-    providerHandleId,
-    { includePreviousSessions: true },
-  );
-  const activeRecord = allMatchingRecords.find((record) => !record.archivedAt);
-  if (activeRecord) {
-    throw new Error(`Provider session is already imported: ${providerHandleId}`);
-  }
-  const archivedRecord = currentRecords.find((record) => record.archivedAt);
-  if (archivedRecord?.persistence && archivedRecord.archivedAt) {
-    if (!createRealpathAwarePathMatcher(cwd)(archivedRecord.cwd)) {
-      throw new Error(`Provider session cwd does not match import cwd: ${providerHandleId}`);
-    }
-    const requestedParentAgentId = getParentAgentIdFromLabels(input.request.labels);
-    const labelPatch: Record<string, string | null> = { ...input.request.labels };
-    if (
-      Object.hasOwn(archivedRecord.labels, PARENT_AGENT_ID_LABEL) ||
-      Object.hasOwn(input.request.labels ?? {}, PARENT_AGENT_ID_LABEL)
-    ) {
-      labelPatch[PARENT_AGENT_ID_LABEL] = requestedParentAgentId;
-    }
-    if (!Object.hasOwn(archivedRecord.labels, IMPORTED_PROVIDER_SESSION_LABEL)) {
-      // Archived records predating the provenance stamp get it backfilled on re-import.
-      labelPatch[IMPORTED_PROVIDER_SESSION_LABEL] = "true";
-    }
-    await unarchiveAgentState(input.agentStorage, input.agentManager, archivedRecord.id, {
-      workspaceId,
-      labels: Object.keys(labelPatch).length > 0 ? labelPatch : undefined,
-    });
-    try {
-      const snapshot = await ensureAgentLoaded(archivedRecord.id, {
-        agentManager: input.agentManager,
-        agentStorage: input.agentStorage,
-        logger: input.logger,
-      });
-      return {
-        snapshot,
-        timelineSize: (await input.agentManager.getTimeline(snapshot.id)).length,
-      };
-    } catch (error) {
-      await rollbackArchivedImport(input, archivedRecord, archivedRecord.archivedAt);
-      throw error;
-    }
-  }
-
+): Promise<void> {
+  const { provider, providerHandleId } = input.request;
   // R4-30: `providerHandleId` is a client string that becomes the persisted
   // handle the transcript watcher tails for the life of the agent (watcher
   // tail + content echo is this batch's extension of the one-shot import read).
@@ -458,18 +459,83 @@ async function importProviderSessionNow(
       `Provider session is not currently importable: ${providerHandleId}`,
     );
   }
+}
+
+async function importProviderSessionNow(
+  input: ImportProviderSessionInput,
+  cwd: string,
+  workspaceId: string,
+  assertActive: () => Promise<void>,
+): Promise<ImportedProviderSession> {
+  const { provider, providerHandleId, labels } = input.request;
+
+  const currentRecords = await input.agentStorage.listByProviderSession(provider, providerHandleId);
+  const allMatchingRecords = await input.agentStorage.listByProviderSession(
+    input.agentManager.getSessionStoreProviders?.(provider) ?? provider,
+    providerHandleId,
+    { includePreviousSessions: true },
+  );
+  const activeRecord = allMatchingRecords.find((record) => !record.archivedAt);
+  if (activeRecord) {
+    throw new Error(`Provider session is already imported: ${providerHandleId}`);
+  }
+  const archivedRecord = currentRecords.find((record) => record.archivedAt);
+  if (archivedRecord?.persistence && archivedRecord.archivedAt) {
+    if (!createRealpathAwarePathMatcher(cwd)(archivedRecord.cwd)) {
+      throw new Error(`Provider session cwd does not match import cwd: ${providerHandleId}`);
+    }
+    const requestedParentAgentId = getParentAgentIdFromLabels(input.request.labels);
+    const labelPatch: Record<string, string | null> = { ...input.request.labels };
+    if (
+      Object.hasOwn(archivedRecord.labels, PARENT_AGENT_ID_LABEL) ||
+      Object.hasOwn(input.request.labels ?? {}, PARENT_AGENT_ID_LABEL)
+    ) {
+      labelPatch[PARENT_AGENT_ID_LABEL] = requestedParentAgentId;
+    }
+    if (!Object.hasOwn(archivedRecord.labels, IMPORTED_PROVIDER_SESSION_LABEL)) {
+      // Archived records predating the provenance stamp get it backfilled on re-import.
+      labelPatch[IMPORTED_PROVIDER_SESSION_LABEL] = "true";
+    }
+    // Capture whether Paseo already owns a timeline before loading; when true,
+    // ensureAgentLoaded keeps that history without reading the provider, so
+    // reconcileProviderHistory appends any turns added externally on disk.
+    const historyPresent = await input.agentManager.hasStoredHistory(archivedRecord.id);
+    await unarchiveAgentState(input.agentStorage, input.agentManager, archivedRecord.id, {
+      workspaceId,
+      labels: Object.keys(labelPatch).length > 0 ? labelPatch : undefined,
+    });
+    try {
+      const snapshot = await ensureAgentLoaded(archivedRecord.id, {
+        agentManager: input.agentManager,
+        agentStorage: input.agentStorage,
+        logger: input.logger,
+      });
+      if (historyPresent) {
+        await input.agentManager.reconcileProviderHistory(archivedRecord.id);
+      }
+      return {
+        snapshot: input.agentManager.getAgent(archivedRecord.id) ?? snapshot,
+        timelineSize: (await input.agentManager.describeTimeline(snapshot.id)).size,
+      };
+    } catch (error) {
+      await rollbackArchivedImport(input, archivedRecord, archivedRecord.archivedAt);
+      throw error;
+    }
+  }
+
+  await assertImportableProviderSession(input, cwd);
   const snapshot = await input.agentManager.importProviderSession({
     provider,
     providerHandleId,
     cwd,
     workspaceId,
     labels,
+    assertWorkspaceActive: assertActive,
   });
-  await unarchiveAgentState(input.agentStorage, input.agentManager, snapshot.id);
 
   return {
     snapshot,
-    timelineSize: (await input.agentManager.getTimeline(snapshot.id)).length,
+    timelineSize: (await input.agentManager.describeTimeline(snapshot.id)).size,
   };
 }
 
@@ -499,19 +565,16 @@ async function serializeProviderSessionImport<T>(
 async function resolveProviderSessionImportMutationKey(
   input: ImportProviderSessionInput,
 ): Promise<string> {
+  const { provider, providerHandleId } = input.request;
+  const providers = input.agentManager.getSessionStoreProviders?.(provider) ?? [provider];
   const matchingRecord = (
-    await input.agentStorage.listByProviderSession(
-      input.request.provider,
-      input.request.providerHandleId,
-      { includePreviousSessions: true },
-    )
+    await input.agentStorage.listByProviderSession(providers, providerHandleId, {
+      includePreviousSessions: true,
+    })
   ).at(0);
   return matchingRecord
     ? `agent\0${matchingRecord.id}`
-    : `handle\0${toProviderSessionHandleKey(
-        input.request.provider,
-        input.request.providerHandleId,
-      )}`;
+    : `handle\0${toProviderSessionHandleKey(providers[0] ?? provider, providerHandleId)}`;
 }
 
 async function rollbackArchivedImport(
@@ -553,21 +616,23 @@ function parseRecentProviderSessionsSince(since: string | undefined): number | n
 }
 
 async function collectImportedProviderSessions(
-  agentManager: Pick<AgentManager, "listAgents">,
-  agentStorage: Pick<AgentStorage, "listAll">,
+  agentManager: SessionStores & Pick<AgentManager, "listAgents">,
+  agentStorage: ListImportableProviderSessionsInput["agentStorage"],
   providerFilter: Set<string> | undefined,
   logger: Logger | undefined,
 ): Promise<Map<string, ExistingAgentFacts>> {
+  const stores =
+    providerFilter &&
+    new Set(Array.from(providerFilter, (provider) => sessionStoreId(agentManager, provider)));
   const index = new Map<string, ExistingAgentFacts>();
-  const records = await agentStorage.listAll();
   // F17-4: an omp resume writes a NEW transcript whose header `parentSession`
   // points at the file it resumed from; the agent handle only tracks the newest
   // file. Walking the chain claims the ancestors too — same conversation,
   // already managed (default mode filters them, includeExisting badges them).
   const chainCache = new Map<string, Promise<string[]>>();
 
-  const addKey = (provider: string, handle: string, facts: ExistingAgentFacts): void => {
-    const key = toProviderSessionHandleKey(provider, handle);
+  const addKey = (store: string, handle: string, facts: ExistingAgentFacts): void => {
+    const key = toProviderSessionHandleKey(store, handle);
     const prev = index.get(key);
     // Active claims win over archived ones — same direction as the daemon's
     // duplicate-import rejection (checks activeRecord first) and as the shell's
@@ -577,69 +642,106 @@ async function collectImportedProviderSessions(
     }
   };
 
-  const collect = async (
-    provider: AgentProvider | StoredAgentRecord["provider"] | string,
-    persistence: AgentPersistenceHandle | null | undefined,
+  const collectHandle = async (
+    provider: string,
+    handle: string,
     facts: ExistingAgentFacts,
   ): Promise<void> => {
-    if (!persistence || (providerFilter && !providerFilter.has(provider))) return;
-    addKey(provider, persistence.sessionId, facts);
-    // nativeHandle is z.any() in the storage schema — a non-string is skipped,
-    // not thrown through (pre-B5 code tolerated it via template-literal
-    // stringification).
-    const nativeHandle =
-      typeof persistence.nativeHandle === "string" ? persistence.nativeHandle : null;
-    if (nativeHandle) {
-      addKey(provider, nativeHandle, facts);
-    }
-    if (provider !== "omp" || !nativeHandle?.toLowerCase().endsWith(".jsonl")) {
+    const store = sessionStoreId(agentManager, provider);
+    if (stores && !stores.has(store)) return;
+    addKey(store, handle, facts);
+    if (store !== "omp" || !handle.toLowerCase().endsWith(".jsonl")) {
       return;
     }
-    let walk = chainCache.get(nativeHandle);
+    let walk = chainCache.get(handle);
     if (!walk) {
       // A broken chain degrades to「祖先未知」: one unreadable transcript must not
       // fail the whole listing request (the cached promise never rejects).
-      walk = resolveOmpResumeAncestorPaths(nativeHandle, undefined, logger).catch(() => []);
-      chainCache.set(nativeHandle, walk);
+      walk = resolveOmpResumeAncestorPaths(handle, undefined, logger).catch(() => []);
+      chainCache.set(handle, walk);
     }
     for (const ancestor of await walk) {
-      addKey(provider, ancestor, facts);
+      addKey(store, ancestor, facts);
       // omp wrote `parentSession` with its own spelling; scanner rows come from
       // readdir. On case-insensitive filesystems the two can differ in case only,
       // so claim the folded key too — the same normalization omp's own
       // parent-linking uses (sessionPathKey).
-      addKey(provider, sessionPathKey(ancestor), facts);
+      addKey(store, sessionPathKey(ancestor), facts);
     }
   };
+
+  const collectPersistence = async (
+    provider: AgentProvider | StoredAgentRecord["provider"] | string,
+    persistence: AgentPersistenceHandle | null | undefined,
+    facts: ExistingAgentFacts,
+  ): Promise<void> => {
+    if (!persistence) return;
+    for (const { handle } of providerSessionHandles(persistence)) {
+      await collectHandle(provider, handle, facts);
+    }
+  };
+
+  const liveAgents = agentManager.listAgents();
 
   // R2-19 A-side: archivedAt is NOT an already-imported exemption. An archived
   // import is still an import (关 tab 即归档 root agent — re-listing it hands the
   // user a double-import entry and under-reports filteredAlreadyImportedCount).
   // The revive path lives in importProviderSession (restore-as-same-agent,
   // covered by its own tests) and is deliberately untouched here.
-  for (const record of records) {
-    await collect(record.provider, record.persistence, {
-      agentId: record.id,
-      archived: record.archivedAt != null,
-    });
-  }
-
-  const recordById = new Map(records.map((record) => [record.id, record]));
-  for (const agent of agentManager.listAgents()) {
-    await collect(agent.provider, agent.persistence, {
-      agentId: agent.id,
-      // The record is the archive truth (archiving a loaded tab keeps the agent
-      // object live); no record yet = freshly created = active.
-      archived: recordById.get(agent.id)?.archivedAt != null,
-    });
-  }
-  // A switched agent keeps its replaced handles: those transcripts belong to the
-  // same chat, so importing one again would hand the user a duplicate entry.
-  for (const record of records) {
-    for (const previous of record.previousSessions ?? []) {
-      await collect(previous.provider, previous, {
+  if (
+    "readAllImportClaims" in agentStorage &&
+    typeof agentStorage.readAllImportClaims === "function"
+  ) {
+    const claims = await agentStorage.readAllImportClaims();
+    const archivedById = new Map<string, boolean>();
+    for (const claim of claims) {
+      archivedById.set(claim.agentId, claim.archived);
+      await collectHandle(claim.provider, claim.handle, {
+        agentId: claim.agentId,
+        archived: claim.archived,
+      });
+    }
+    for (const agent of liveAgents) {
+      await collectPersistence(agent.provider, agent.persistence, {
+        agentId: agent.id,
+        archived: archivedById.get(agent.id) ?? false,
+      });
+    }
+  } else if ("listAll" in agentStorage && typeof agentStorage.listAll === "function") {
+    const records = await agentStorage.listAll();
+    const recordById = new Map(records.map((record) => [record.id, record]));
+    for (const record of records) {
+      await collectPersistence(record.provider, record.persistence, {
         agentId: record.id,
         archived: record.archivedAt != null,
+      });
+    }
+    for (const agent of liveAgents) {
+      await collectPersistence(agent.provider, agent.persistence, {
+        agentId: agent.id,
+        archived: recordById.get(agent.id)?.archivedAt != null,
+      });
+    }
+    for (const record of records) {
+      for (const previous of record.previousSessions ?? []) {
+        await collectPersistence(previous.provider, previous, {
+          agentId: record.id,
+          archived: record.archivedAt != null,
+        });
+      }
+    }
+  } else if ("readImportHoldings" in agentStorage) {
+    const stored = await agentStorage.readImportHoldings(liveAgents.map((agent) => agent.id));
+    for (const agent of liveAgents) {
+      await collectPersistence(agent.provider, agent.persistence, {
+        agentId: agent.id,
+        archived: stored.restorableAgentIds.has(agent.id),
+      });
+    }
+    for (const { provider, handle } of stored.sessions) {
+      await collectHandle(provider, handle, {
+        agentId: `${provider}\0${handle}`,
+        archived: false,
       });
     }
   }

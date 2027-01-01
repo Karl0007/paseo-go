@@ -15,6 +15,7 @@ import {
 import { usePanelStore } from "@/stores/panel-store";
 import { useSessionStore } from "@/stores/session-store";
 import { useWorkspaceLayoutStore } from "@/stores/workspace-layout-store";
+import { openFirstVisitTabs } from "@/workspace-tabs/first-visit";
 import { revealWorkspaceTab } from "@/workspace-tabs/navigation";
 import { resolveNavigateToAgent } from "@/utils/navigate-to-agent/resolve";
 
@@ -34,11 +35,8 @@ function workspaceDeps(): NavigateToWorkspaceDeps {
       if (surface === "sidebar") panels.showMobileAgentList();
       else panels.showMobileAgent();
     },
+    openFirstVisitTabs,
     openTab: (input) => useWorkspaceLayoutStore.getState().openTab(input),
-    // The workspace route's useActiveWorkspaceSelection remembers the selection on
-    // mount (the official store's remember() is module-private); no-op keeps a
-    // single writer and matches what the route does seconds later anyway.
-    rememberLastWorkspace: () => {},
     navigateToRoute: pushRoute,
   };
 }

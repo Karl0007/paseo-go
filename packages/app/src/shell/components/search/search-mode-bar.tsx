@@ -10,7 +10,7 @@ import { useCallback } from "react";
 import { Keyboard, Pressable, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
-import { Search } from "lucide-react-native";
+import Search from "lucide-react-native/icons/search";
 import { EditingTextInput } from "@/components/ui/text-input";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 

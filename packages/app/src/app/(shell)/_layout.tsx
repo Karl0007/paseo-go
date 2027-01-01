@@ -3,7 +3,9 @@
 // theme-fed non-style props follow the ThemedStack withUnistyles pattern.
 import { ShellSessionHeaderOverlay } from "@/shell/components/shell-session-header";
 import { Tabs, useNavigation } from "expo-router";
-import { FolderTree, MessageCircle, User } from "lucide-react-native";
+import FolderTree from "lucide-react-native/icons/folder-tree";
+import MessageCircle from "lucide-react-native/icons/message-circle";
+import User from "lucide-react-native/icons/user";
 import { useEffect, useMemo } from "react";
 import { View, type ColorValue } from "react-native";
 import { useTranslation } from "react-i18next";

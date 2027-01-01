@@ -12,82 +12,70 @@ export function normalizeWorkspaceOpaqueId(value: string | null | undefined): st
   return trimNonEmpty(value);
 }
 
-/**
- * Identity normalizer for workspace directories. Separators unify to "/", trailing
- * separators drop. R2-09: a definite Windows shape additionally folds its
- * case-insensitive LOCATOR segments — the drive letter and the UNC server+share —
- * so `C:\x` and `c:/x` are one identity (the daemon hands the same checkout over
- * as both shapes). Every other segment stays byte-identical: this value doubles as
- * the display path, and case-folding the whole string would merge genuinely
- * different directories on case-sensitive hosts.
- *
- * Truth source = `packages/server/src/utils/path.ts` (`looksLikeDefiniteWindowsPath`
- * decides the shape, `normalizePathForComparison` folds when comparing as
- * Windows). The server folds fully because its folds are per-comparison and it
- * keeps a display twin (`normalizePathPreservingCase`); this single-value identity
- * folds locators only. The shape patterns below MUST stay identical to the server's.
- */
+export function isWindowsPath(value: string): boolean {
+  return (
+    /^[A-Za-z]:[\\/]/.test(value) ||
+    /^[\\/]{2}\?[\\/]/.test(value) ||
+    /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.test(value)
+  );
+}
+
+function unwrapWindowsExtendedPath(value: string): string {
+  const extendedUncMatch = /^\/\/\?\/UNC\/([^/]+)\/([^/]+)(?:\/(.*))?$/i.exec(value);
+  if (extendedUncMatch) {
+    const [, host, share, rest] = extendedUncMatch;
+    return rest !== undefined ? `//${host}/${share}/${rest}` : `//${host}/${share}`;
+  }
+  if (/^\/\/\?\/([A-Za-z]:\/.*)$/.test(value)) {
+    return value.slice(4);
+  }
+  return value;
+}
+
 export function normalizeWorkspacePath(value: string | null | undefined): string | null {
   if (typeof value !== "string" || value.trim().length === 0) {
     return null;
   }
-  if (looksLikeDefiniteWindowsPath(value)) {
-    return normalizeWindowsWorkspacePath(value);
+
+  if (isWindowsPath(value)) {
+    const unwrapped = unwrapWindowsExtendedPath(value.replace(/\\/g, "/"));
+
+    const driveMatch = /^([A-Za-z]):\/(.*)$/.exec(unwrapped);
+    if (driveMatch) {
+      const drive = driveMatch[1].toUpperCase();
+      const rest = driveMatch[2].replace(/\/+$/, "");
+      return rest.length > 0 ? `${drive}:/${rest}` : `${drive}:/`;
+    }
+
+    const uncMatch = /^\/\/([^/]+)\/([^/]+)(?:\/(.*))?$/.exec(unwrapped);
+    if (uncMatch) {
+      const [, host, share, rawRest = ""] = uncMatch;
+      const rest = rawRest.replace(/\/+$/, "");
+      return rest.length > 0 ? `//${host}/${share}/${rest}` : `//${host}/${share}`;
+    }
   }
-  const withUnixSeparators = value.replace(/\\/g, "/");
-  if (withUnixSeparators === "/") {
-    return withUnixSeparators;
+
+  if (value === "/") {
+    return value;
   }
-  const withoutTrailingSlash = withUnixSeparators.replace(/\/+$/, "");
+  const withoutTrailingSlash = value.replace(/\/+$/, "");
   return withoutTrailingSlash.length > 0 ? withoutTrailingSlash : "/";
 }
 
-// Mirror of server utils/path.ts looksLikeDefiniteWindowsPath (drive letter,
-// `\\?\` device namespace, or UNC) — same rule, same shape, do not diverge.
-function looksLikeDefiniteWindowsPath(value: string): boolean {
-  return (
-    /^[a-zA-Z]:[\\/]/u.test(value) ||
-    /^[/\\]{2}\?[/\\]/u.test(value) ||
-    /^\\{2}[^/\\]+[/\\][^/\\]+/u.test(value)
-  );
-}
-
-function normalizeWindowsWorkspacePath(value: string): string {
-  // `\\?\C:\x` → `C:\x`; `\\?\UNC\server\share\x` → `\\server\share\x`
-  // (server stripWindowsNamespacePrefix).
-  const driveNamespace = value.match(/^[/\\]{2}\?[/\\]([a-zA-Z]:)[/\\](.*)$/u);
-  const uncNamespace = value.match(
-    /^[/\\]{2}\?[/\\]UNC[/\\]([^/\\]+)[\\/]([^/\\]+)(?:[/\\](.*))?$/iu,
-  );
-  let stripped = value;
-  if (driveNamespace?.[1]) {
-    stripped = `${driveNamespace[1]}\\${driveNamespace[2] ?? ""}`;
-  } else if (uncNamespace?.[1] && uncNamespace[2]) {
-    const rest = uncNamespace[3];
-    stripped = `\\\\${uncNamespace[1]}\\${uncNamespace[2]}${rest !== undefined ? `\\${rest}` : ""}`;
+/** Windows paths differ only by case on a case-insensitive filesystem, so they fold it. */
+export function isSameWorkspacePath(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  const normalizedLeft = normalizeWorkspacePath(left);
+  const normalizedRight = normalizeWorkspacePath(right);
+  if (normalizedLeft === null || normalizedRight === null) {
+    return false;
   }
-
-  // Fold the locator segment only: `C:` → `c:`, `\\SRV\Share` → `\\srv\share`.
-  const drive = stripped.match(/^([a-zA-Z]):([\\/].*)$/u);
-  const unc = stripped.match(/^\\{2}([^/\\]+)[\\/]([^/\\]+)(.*)$/u);
-  let folded = stripped;
-  if (drive?.[1]) {
-    folded = `${drive[1].toLowerCase()}:${drive[2]}`;
-  } else if (unc?.[1] && unc[2]) {
-    folded = `\\\\${unc[1].toLowerCase()}\\${unc[2].toLowerCase()}${unc[3]}`;
+  if (isWindowsPath(left!) || isWindowsPath(right!)) {
+    return normalizedLeft.toLowerCase() === normalizedRight.toLowerCase();
   }
-
-  const withUnixSeparators = folded.replace(/\\/g, "/");
-  const withoutTrailing = withUnixSeparators.replace(/\/+$/, "");
-  // Drive roots keep their slash (`C:\` ≡ `c:/`, never bare `c:` — the server's
-  // stripTrailingSeparators likewise preserves the parsed root).
-  if (/^[a-z]:$/u.test(withoutTrailing)) {
-    return `${withoutTrailing}/`;
-  }
-  if (withoutTrailing.length > 0) {
-    return withoutTrailing;
-  }
-  return withUnixSeparators.startsWith("/") ? "/" : withUnixSeparators;
+  return normalizedLeft === normalizedRight;
 }
 
 export function resolveWorkspaceRouteId(input: {

@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, writeFile, rm, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test } from "vitest";
+import { buildGitPatchArgs, TOTAL_DIFF_MAX_BYTES } from "../../utils/checkout-git.js";
 import { DiffOpcode, type DiffFrame } from "@getpaseo/protocol/binary-frames/index";
 import { DiffSubscriptions } from "./index.js";
 import { createFileObserver } from "../file-observer/index.js";
@@ -1405,6 +1406,7 @@ test.skipIf(process.platform !== "linux")(
           args: ["cat-file", "--batch-check=%(objectname)"],
           cwd: join(fixture.cwd, ".git"),
           priority: "background",
+          provenance: "diff-metadata-poll",
         },
       ]);
       await selected.release();
@@ -1465,16 +1467,22 @@ test.skipIf(process.platform !== "linux")(
       await expect
         .poll(() => fixture.subscriptions.getMetrics(), { timeout: 10000 })
         .toMatchObject({ metadataObservers: 0, fallbackTargets: 2 });
+      // Filesystem events can trigger several refreshes while the observer falls back.
       await expect
-        .poll(() => frames.findLast((frame) => frame.opcode === DiffOpcode.End), { timeout: 5000 })
-        .toMatchObject({ revision: 2, error: null });
+        .poll(
+          () =>
+            frames.findLast((frame) => frame.opcode === DiffOpcode.End && frame.error === null)
+              ?.revision,
+          { timeout: 5000 },
+        )
+        .toBeGreaterThan(1);
 
       git("update-ref", "refs/heads/selected", moved);
       await expect
         .poll(() => frames.findLast((frame) => frame.opcode === DiffOpcode.Begin), {
           timeout: 12000,
         })
-        .toMatchObject({ revision: 3, baseSha: moved });
+        .toMatchObject({ baseSha: moved });
       await Promise.all([subscription.release(), invalid.release()]);
       expect(fixture.subscriptions.getMetrics()).toMatchObject({
         metadataObservers: 0,
@@ -1556,3 +1564,66 @@ test.skipIf(process.platform !== "linux")(
   },
   35000,
 );
+
+test("a full diff budget omits remaining untracked files without running Git for their patches", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "diff-full-"));
+  const streams = new DiffSubscriptions({
+    async requestWorkingTreeWatch(root) {
+      return { repoRoot: root, unsubscribe: async () => {} };
+    },
+  });
+  const frames: DiffFrame[] = [];
+  try {
+    execFileSync("git", ["init", "-b", "main"], { cwd });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "base",
+      ],
+      { cwd },
+    );
+    execFileSync("git", ["config", "diff.noprefix", "true"], { cwd });
+    // Measure Git's headers so three single-line patches fill the budget exactly.
+    let remaining = TOTAL_DIFF_MAX_BYTES;
+    for (const path of ["a", "b", "c"]) {
+      await writeFile(join(cwd, path), "x\n");
+      const args = buildGitPatchArgs("diff", ["--no-index", "--", "/dev/null", path]);
+      const patch = spawnSync("git", args, { cwd });
+      expect(patch.status).toBe(1);
+      const bytes = Math.min(800_000, remaining);
+      await writeFile(join(cwd, path), "x".repeat(bytes - patch.stdout.length + 1) + "\n");
+      remaining -= bytes;
+    }
+    await writeFile(join(cwd, "d"), "later\n");
+    startGitCommandMetrics();
+    const subscription = await streams.subscribe(
+      { cwd, base: { kind: "rev", rev: "HEAD" }, head: { kind: "worktree" }, highlight: false },
+      async (frame) => {
+        frames.push(frame);
+      },
+    );
+    await subscription.start();
+    expect(frames.find((frame) => frame.opcode === DiffOpcode.End)).toMatchObject({
+      omitted: ["d"],
+    });
+    expect(
+      getGitCommandMetrics()
+        .submissions.filter(({ args }) => args.includes("--no-index"))
+        .map(({ args }) => args.at(-1)),
+    ).toEqual(["a", "b", "c"]);
+    await subscription.release();
+  } finally {
+    stopGitCommandMetrics();
+    await streams.close();
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

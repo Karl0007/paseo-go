@@ -1,6 +1,6 @@
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { searchWorkspaceContent } from "./content-search.js";
@@ -8,11 +8,11 @@ import { searchWorkspaceContent } from "./content-search.js";
 let workspaceDir: string;
 
 beforeEach(() => {
-  workspaceDir = mkdtempSync(path.join(tmpdir(), "paseo-content-search-"));
+  workspaceDir = createTempDirSync("paseo-content-search-", { cleanup: "manual" });
 });
 
 afterEach(() => {
-  rmSync(workspaceDir, { recursive: true, force: true });
+  removeTempDirSync(workspaceDir);
 });
 
 function write(relativePath: string, content: string | Buffer): void {

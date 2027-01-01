@@ -39,7 +39,8 @@ import { router } from "expo-router";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { FONT_SIZE, SPACING, type Theme } from "@/styles/theme";
-import { MoreHorizontal, Users } from "lucide-react-native";
+import MoreHorizontal from "lucide-react-native/icons/ellipsis";
+import Users from "lucide-react-native/icons/users";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { ContextMenu, ContextMenuTrigger } from "@/components/ui/context-menu";
@@ -97,6 +98,7 @@ export const ACTIVITY_LABEL_KEY: Record<SidebarStateBucket, string | null> = {
   needs_input: "chats.row.needsReply",
   failed: "chats.activity.failed",
   running: null,
+  waiting: null,
   attention: null,
   done: null,
 };
@@ -526,7 +528,7 @@ function ChatRowInner({
       resolveProjectPlacement({
         projectPlacement: agent.agent.projectPlacement,
         cwd: agent.agent.cwd,
-      }).projectName,
+      })?.projectName ?? "",
     [agent.agent.projectPlacement, agent.agent.cwd],
   );
   const composedTitle = useMemo(

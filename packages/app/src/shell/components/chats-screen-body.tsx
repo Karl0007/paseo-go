@@ -51,18 +51,27 @@
 // (shell/gestures/tab-ring.ts + use-shell-ring-swipe.ts). The gate that keeps a
 // live 置顶 drag (or the C9 搜索态, F27 互斥清单) from turning the page is read as a
 // shared value inside the worklet — never a flipped DraggableList prop.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { GestureDetector } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import { Archive, MessageCircle, SearchX, WifiOff } from "lucide-react-native";
+import Archive from "lucide-react-native/icons/archive";
+import MessageCircle from "lucide-react-native/icons/message-circle";
+import SearchX from "lucide-react-native/icons/search-x";
+import WifiOff from "lucide-react-native/icons/wifi-off";
 import { SidebarAgentListSkeleton } from "@/components/sidebar-agent-list-skeleton";
 import { Button } from "@/components/ui/button";
-import { DraggableList } from "@/components/draggable-list";
-import type { DraggableRenderItemInfo } from "@/components/draggable-list.types";
+import { isNative } from "@/constants/platform";
+import {
+  DragHandle,
+  SortableList,
+  useDragScrollContainer,
+  type ScrollableRef,
+  type SortableListRenderItemInfo,
+} from "@/dnd";
 import { useToast } from "@/contexts/toast-context";
 import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
 import { getHostRuntimeStore, useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
@@ -259,10 +268,11 @@ function searchFieldsFor(
   return {
     alias: aliases[agent.key],
     title: agent.agent.title,
-    projectName: resolveProjectPlacement({
-      projectPlacement: agent.agent.projectPlacement,
-      cwd: agent.agent.cwd,
-    }).projectName,
+    projectName:
+      resolveProjectPlacement({
+        projectPlacement: agent.agent.projectPlacement,
+        cwd: agent.agent.cwd,
+      })?.projectName ?? "",
     activityLabel: activityKey ? t(activityKey) : null,
   };
 }
@@ -339,26 +349,33 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
   // slot survived one (directory row absent at the leave moment).
   useEffect(() => subscribeSectionFocus("chats", () => opener.onFocus()), [opener]);
 
-  // C31 §4-8: rail retap = 回顶. The official DraggableList exposes no scroll ref,
-  // so chats remounts the list by key (see header note); filter/search live above.
-  const [listNonce, setListNonce] = useState(0);
+  const scrollRef = useRef<ScrollableRef | null>(null);
+  const { scrollProps, scrollTo, ScrollScope } = useDragScrollContainer({
+    scrollRef,
+    axis: "vertical",
+  });
+
+  // C31 §4-8: rail retap = 回顶. Scroll directly via useDragScrollContainer without remounting.
   useEffect(
     () =>
       subscribeRailRetap((section) => {
-        if (section === "chats") setListNonce((nonce) => nonce + 1);
+        if (section === "chats") scrollTo(0, { animated: false });
       }),
-    [],
+    [scrollTo],
   );
 
   const [filter, setFilter] = useState<ChatListFilter>("active");
   const archivedOnly = filter === "archived";
 
   // B4-IMPORT (批次四 F7 裁定 12) + R4-17: 导入屏「已归档」徽标行跳转的消费端
-  // 收拢在 useChatsFilterJump——切页走本屏唯一 setFilter（segment/横滑也是它），
-  // highlightKey 把目标行标成一次性高亮（复用 C31 `selected` 样式，1.2s 自熄），
-  // nonce 折进列表 key=免 ref 的归顶原语（rail 重复点回顶同款；官方 DraggableList
-  // 包装不透出 scroll ref，见头注——这是本列表唯一能把视口放到已知位置的途径）。
   const jump = useChatsFilterJump(setFilter);
+  const prevJumpNonceRef = useRef(jump.nonce);
+  useEffect(() => {
+    if (prevJumpNonceRef.current !== jump.nonce) {
+      prevJumpNonceRef.current = jump.nonce;
+      scrollTo(0, { animated: false });
+    }
+  }, [jump.nonce, scrollTo]);
 
   // C9 search mode: the header owns the input, the screen owns the query. The
   // normalised form drives filtering; empty means “no filter” (restore-on-clear).
@@ -516,46 +533,14 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     [dragLockHandoff],
   );
 
-  // B5-REVIEW A1 (批次五 review): a drag CANCELLED after drag() landed (RNGH's
-  // pan failed mid-drag — app backgrounded, system interrupt, another
-  // recognizer stole the stream; activation rejected; list unmounted) never
-  // runs the drop handler, and B5-F15 made press_out inert in `dragging` — so
-  // without a cancel seam the band stranded: scrollEnabled=false, refresh
-  // disabled, the swipe gate up, until the next touch on a draggable row
-  // self-healed the machine. Device red frame (evidence/B5-REVIEW/A1):
-  // background the app mid-drag → foreground → every scroll eaten
-  // (a1-31/a1-32; the trace shows `lib onDragCancel` fire with NO lock
-  // release). The patched library's onDragTerminate is that signal — release
-  // through the SAME consume-once handoff the drop uses, so a real drop that
-  // still lands afterwards is inert, and a terminate without a recorded drag
-  // (the drag-inert belt) is inert too.
-  const handleDragTerminate = useCallback(() => {
-    dragLockHandoff.release();
-  }, [dragLockHandoff]);
-
-  // C20 device finding #2: the native ScrollView steals a vertical drag at
-  // ~12-20px, before the movement-based drag() can lift the row (the pre-C20
-  // C3 recipe loses the same race on the current build). While a row gesture
-  // is armed (180ms stationary — a real scroll never pauses first), the screen
-  // freezes list scrolling. The hook releases the lock with the JS touch
-  // stream — and R2-01: handleDragEnd below releases it out-of-band when the
-  // native drag layer took the stream (no press_out will ever arrive).
+  // C20 device finding #2: freeze list scrolling while a row gesture is armed.
   const [gestureLock, setGestureLock] = useState(false);
-  // R4-09: the band also lives in a ref because `handleRefresh` must read it
-  // WITHOUT re-subscribing — its identity is the RefreshControl's `onRefresh` prop,
-  // and churning that prop on every arm/release is exactly the shape change the
-  // official wrapper keys its child tree on (B4-REGRESS F10).
   const handleGestureLockChange = useCallback((locked: boolean) => {
     gestureLiveRef.current = locked;
     setGestureLock(locked);
   }, []);
 
-  // B8-SWIPE (批次八 F26): 列表区横滑 = tab 环的手势。状态源仍是上面的 `filter`——
-  // 环内落地只调用同一个 `setFilter`（点 segment 也是它），绝不另立一份页状态；
-  // 跨环目标（工作区/我的）走 rail 同款官方 tab 动词。门是 `gestureLock`（行手势
-  // arm→menu→drag 独占带）+ `searchActive`（F27 互斥清单：搜索态不切页）。
-  // 位移/门都走 Reanimated 共享值，DraggableList 的 props 一个都不翻转
-  // （B4-REGRESS 重挂面纪律：翻转列表 props 的状态带=整表重挂）。
+  // B8-SWIPE (批次八 F26): 列表区横滑 = tab 环的手势。
   const handleRingSlot = useCallback((target: RingSlot) => {
     if (ringSectionForSlot(target) === SHELL_TAB.chats) {
       setFilter(target === RING_SLOT_CHATS_ARCHIVED ? "archived" : "active");
@@ -570,23 +555,16 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     onSwitchSlot: handleRingSlot,
   });
 
-  // KI-11 ruling ④: the library hands back the whole list reordered; what the
-  // drop MEANS is decided on the zone boundary by `decidePinDrop` and run by
-  // `dispatchPinDrop` through the SAME action-layer calls the menu buttons
-  // make — 拖入置顶 = actions.pin(target, slot), 拖出置顶 = actions.unpin(target),
-  // 组内换位 = actions.reorderPinned, 非置顶区内移动 = nothing (the time-derived
-  // order re-asserts itself). Headers carry no zone opinion and are dropped.
-  const handleDragEnd = useCallback(
-    (nextItems: ChatListItem<ShellChatAgent>[]) => {
+  // KI-11 ruling ④: SortableList hands back the whole list reordered plus the
+  // moved key; `decidePinDrop` + `dispatchPinDrop` run the zone-boundary verdict
+  // through the SAME action-layer calls the menu buttons make.
+  const handleReorder = useCallback(
+    (nextItems: ChatListItem<ShellChatAgent>[], movedKey: string) => {
       // R2-01: release the scroll lock FIRST — above the search-mode early
-      // return, so no branch can strand the list unlocked-but-scroll-off. The
-      // handoff is consume-once, so a re-fired drop or a drag-inert end is inert.
+      // return, so no branch can strand the list unlocked-but-scroll-off.
       dragLockHandoff.release();
-      // C9: while a query narrows the list, handleDragEnd only sees the visible
-      // subset — persisting it would drop the hidden pins. Drag is also disabled
-      // in renderItem, so this is the belt to that braces.
       if (normalizedQuery.length > 0) return;
-      const droppedKey = draggedKeyRef.current;
+      const droppedKey = draggedKeyRef.current ?? movedKey;
       draggedKeyRef.current = null;
       const visibleRowKeys: string[] = [];
       const targetByKey = new Map<string, ShellChatTarget>();
@@ -659,7 +637,7 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
   const handleShowActive = useCallback(() => setFilter("active"), []);
 
   const renderItem = useCallback(
-    ({ item, drag, isActive }: DraggableRenderItemInfo<ChatListItem<ShellChatAgent>>) => {
+    ({ item, isDragging }: SortableListRenderItemInfo<ChatListItem<ShellChatAgent>>) => {
       if (item.type === "section-header") {
         const { section } = item;
         if (section.kind === "offline") {
@@ -685,19 +663,20 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
       // the archived filter and search mode stay drag-inert (C9 discipline).
       const draggable = !archivedOnly && !searchActive;
       return (
-        <ChatListRow
-          row={item.row}
-          actions={actions}
-          onOpen={handleOpenChat}
-          draggable={draggable}
-          drag={draggable ? drag : undefined}
-          onDragStart={handleRowDragStart}
-          onGestureLockChange={handleGestureLockChange}
-          isActive={isActive}
-          selected={
-            item.row.agent.key === selectedAgentKey || item.row.agent.key === jump.highlightKey
-          }
-        />
+        <DragHandle variant="container" disabled={!draggable}>
+          <ChatListRow
+            row={item.row}
+            actions={actions}
+            onOpen={handleOpenChat}
+            draggable={draggable}
+            onDragStart={handleRowDragStart}
+            onGestureLockChange={handleGestureLockChange}
+            isActive={isDragging}
+            selected={
+              item.row.agent.key === selectedAgentKey || item.row.agent.key === jump.highlightKey
+            }
+          />
+        </DragHandle>
       );
     },
     [
@@ -715,13 +694,6 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     ],
   );
 
-  // 虚拟化 cell 的外部行状态：路由派生选中态（C31）+ 跳转一次性高亮（R4-17）。
-  // 两者必须折进 extraData，否则行重渲判定看不到高亮翻转。memo 保引用稳定——
-  // 每次 render 新对象=每次父级 render 全 cell 重渲（react-perf 纪律）。
-  const listExtraData = useMemo(
-    () => ({ selectedAgentKey, highlightKey: jump.highlightKey }),
-    [selectedAgentKey, jump.highlightKey],
-  );
   const keyExtractor = useCallback((item: ChatListItem<ShellChatAgent>) => item.key, []);
   const hasHosts = hosts.length > 0;
   const allHostsOffline =
@@ -756,6 +728,17 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
       handleShowActive,
       handleRetryAll,
     ],
+  );
+
+  const refreshControl = useMemo(
+    () => (
+      <RefreshControl
+        enabled={gestureBand.refreshEnabled}
+        refreshing={gestureBand.refreshing}
+        onRefresh={gestureBand.onRefresh}
+      />
+    ),
+    [gestureBand.refreshEnabled, gestureBand.refreshing, gestureBand.onRefresh],
   );
 
   const showSkeleton = isInitialLoad || hostRegistryStatus === "loading";
@@ -794,23 +777,33 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
             style={[styles.swipeSurface, ring.surfaceStyle]}
             onLayout={ring.onSurfaceLayout}
           >
-            <DraggableList
-              key={`${listNonce}:${jump.nonce}`}
-              data={items}
-              keyExtractor={keyExtractor}
-              renderItem={renderItem}
-              onDragEnd={handleDragEnd}
-              scrollEnabled={gestureBand.scrollEnabled}
-              containerStyle={gestureBand.containerStyle}
+            <ScrollView
+              ref={scrollRef as unknown as Ref<ScrollView>}
+              style={gestureBand.containerStyle}
               contentContainerStyle={styles.listContent}
-              refreshing={gestureBand.refreshing}
-              onRefresh={gestureBand.onRefresh}
-              refreshControlEnabled={gestureBand.refreshEnabled}
-              ListEmptyComponent={listEmpty}
-              extraData={listExtraData}
-              onDragTerminate={handleDragTerminate}
-              testID="shell-chats-list"
-            />
+              scrollEnabled={gestureBand.scrollEnabled}
+              refreshControl={refreshControl}
+              keyboardShouldPersistTaps="handled"
+              {...scrollProps}
+              testID="shell-chats-scroll"
+            >
+              <ScrollScope>
+                {items.length === 0 ? (
+                  listEmpty
+                ) : (
+                  <SortableList
+                    data={items}
+                    keyExtractor={keyExtractor}
+                    renderItem={renderItem}
+                    onReorder={handleReorder}
+                    handleOnly
+                    disabled={archivedOnly || searchActive}
+                    virtualized={isNative}
+                    testID="shell-chats-list"
+                  />
+                )}
+              </ScrollScope>
+            </ScrollView>
           </Animated.View>
         </GestureDetector>
       )}

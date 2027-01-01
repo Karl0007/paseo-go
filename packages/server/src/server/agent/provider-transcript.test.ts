@@ -1,5 +1,5 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
+import { chmodSync, mkdirSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -26,11 +26,11 @@ import {
 let work = "";
 
 beforeAll(() => {
-  work = mkdtempSync(join(tmpdir(), "provider-transcript-"));
+  work = createTempDirSync("provider-transcript-", { cleanup: "manual" });
 });
 
 afterAll(() => {
-  rmSync(work, { recursive: true, force: true });
+  removeTempDirSync(work);
 });
 
 function ompLine(role: string, text: string, id: string): string {
@@ -86,11 +86,15 @@ describe("resolveProviderTranscriptPath", () => {
     ).resolves.toBe(file);
   });
 
-  it("falls back to the canonical claude path when the file is not created yet", () => {
+  it("falls back to the canonical claude path when the file is not created yet", async () => {
     const configDir = join(work, "claude-config-missing");
     const expected = join(claudeProjectDirSync(work, { configDir }), "sid.jsonl");
-    expect(resolveClaudeTranscriptPath({ cwd: work, sessionId: "sid", configDir })).toBe(expected);
-    expect(resolveClaudeTranscriptPath({ cwd: work, sessionId: "", configDir })).toBeNull();
+    await expect(
+      resolveClaudeTranscriptPath({ cwd: work, sessionId: "sid", configDir }),
+    ).resolves.toBe(expected);
+    await expect(
+      resolveClaudeTranscriptPath({ cwd: work, sessionId: "", configDir }),
+    ).resolves.toBeNull();
   });
 
   it("finds the codex rollout by thread id under the dated session tree", async () => {
@@ -167,10 +171,12 @@ describe("resolveProviderTranscriptPath", () => {
     // native handles must be clean absolute file paths before anything tails
     // or `open`s them.
     const configDir = join(work, "claude-config-gate");
-    expect(
+    await expect(
       resolveClaudeTranscriptPath({ cwd: work, sessionId: "../escape", configDir }),
-    ).toBeNull();
-    expect(resolveClaudeTranscriptPath({ cwd: work, sessionId: "a/b", configDir })).toBeNull();
+    ).resolves.toBeNull();
+    await expect(
+      resolveClaudeTranscriptPath({ cwd: work, sessionId: "a/b", configDir }),
+    ).resolves.toBeNull();
     await expect(findCodexRolloutFile({ codexHome: work, threadId: "a/b" })).resolves.toBeNull();
 
     // `path.join` would normalize these away; the handle is a raw client string.
@@ -454,7 +460,7 @@ describe("external activity probes", () => {
         await expect(transcriptHandleIsHeld(readOnly)).resolves.toBeNull();
       } finally {
         chmodSync(readOnly, 0o644);
-        rmSync(readOnly, { force: true });
+        unlinkSync(readOnly);
       }
     },
   );

@@ -34,6 +34,7 @@ function hostEntry(
     serverName: serverId,
     isOnline: true,
     repoRoot: `/repo/${projectName}`,
+    worktreeSupport: "supported",
     workspaceCount: workspaces.length,
     workspaces,
   };

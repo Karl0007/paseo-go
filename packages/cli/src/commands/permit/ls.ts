@@ -19,7 +19,7 @@ export const permitLsSchema: OutputSchema<PermissionListItem> = {
   idField: "id",
   columns: [
     { header: "AGENT", field: "agentShortId", width: 12 },
-    { header: "REQ_ID", field: (item) => item.id.slice(0, 8), width: 12 },
+    { header: "REQ_ID", field: "id", width: 12 },
     { header: "TOOL", field: "name", width: 20 },
     { header: "DESCRIPTION", field: "description", width: 50 },
   ],
@@ -35,7 +35,7 @@ function toListItem(
     agentId: agent.id,
     agentShortId: agent.id.slice(0, 7),
     name: permission.name,
-    description: permission.description ?? "-",
+    description: permission.description ?? permission.title ?? "-",
   };
 }
 

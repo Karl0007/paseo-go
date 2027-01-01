@@ -2,7 +2,7 @@ import type { AgentPermissionRequest } from "@getpaseo/protocol/agent-types";
 import type { AgentSnapshotPayload } from "@getpaseo/protocol/messages";
 import { describe, expect, it } from "vitest";
 import { render } from "../../output/render.js";
-import { permitResponseSchema, toPermissionResponseItem } from "./allow.js";
+import { permitResponseSchema, toPermissionResponseItem } from "./respond.js";
 import { fetchPermitAgents, listPendingPermissions } from "./ls.js";
 
 const agentId = "2d85f428-fdaf-4d98-906f-c583de2b805f";
@@ -20,6 +20,31 @@ const agent = {
 } as AgentSnapshotPayload;
 
 describe("permit ls output", () => {
+  it("shows a Pi select question when the request only has a title", () => {
+    const question: AgentPermissionRequest = {
+      id: "select-request",
+      provider: "pi",
+      name: "Pi select",
+      kind: "question",
+      title: "Allow the diagnostic echo?",
+    };
+
+    const result = listPendingPermissions([{ ...agent, pendingPermissions: [question] }]);
+
+    expect(render(result, { format: "table" })).toContain("Allow the diagnostic echo?");
+    expect(JSON.parse(render(result, { format: "json" }))).toMatchObject([
+      { description: "Allow the diagnostic echo?" },
+    ]);
+  });
+
+  it("prints full request ids in table output", () => {
+    const result = listPendingPermissions([agent]);
+    const table = render(result, { format: "table", noColor: true });
+
+    expect(table).toContain(writeRequest.id);
+    expect(table).toContain(editRequest.id);
+  });
+
   it("emits full request ids that permit allow accepts", () => {
     const result = listPendingPermissions([agent]);
 
@@ -30,6 +55,17 @@ describe("permit ls output", () => {
 });
 
 describe("permit allow and deny output", () => {
+  it("prints the full id of the answered request in table output", () => {
+    const result = {
+      type: "list" as const,
+      data: [toPermissionResponseItem(agentId, writeRequest, "allowed")],
+      schema: permitResponseSchema,
+    };
+
+    const table = render(result, { format: "table", noColor: true });
+    expect(table).toContain(writeRequest.id);
+  });
+
   it("emits the full id of the request that was answered", () => {
     const result = {
       type: "list" as const,

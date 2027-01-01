@@ -1,17 +1,18 @@
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 // RESEARCH-provider-dual-write ruling 2, manager half: the fork decision is a
 // durable-fact question (`external` + the external writer still looks alive), so
 // it is derived from the stored record on the resume path — which is exactly the
 // path a send into a released session takes — and handed to the provider as the
 // runtime-only `forkOnResume` intent.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createTestLogger } from "../../test-utils/test-logger.js";
 import { createTestAgentClient } from "../test-utils/fake-agent-client.js";
 import { AgentManager } from "./agent-manager.js";
-import { AgentStorage, type StoredAgentRecord } from "./agent-storage.js";
+import type { StoredAgentRecord } from "./agent-storage.js";
+import { TestAgentStorage as AgentStorage } from "../test-utils/agent-storage.js";
 import type { AgentClient, AgentResumeSessionOptions } from "./agent-sdk-types.js";
 import { claudeProjectDirSync } from "./providers/claude/project-dir.js";
 
@@ -60,7 +61,7 @@ function releasedClaudeRecord(
 
 describe("AgentManager fork-on-send (claude dual-writer)", () => {
   it("derives forkOnResume from the record, and only from that fact", async () => {
-    const work = mkdtempSync(path.join(tmpdir(), "agent-fork-on-send-"));
+    const work = createTempDirSync("agent-fork-on-send-", { cleanup: "manual" });
     const configDir = path.join(work, "claude-config");
     const previousConfigDir = process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = configDir;
@@ -113,7 +114,7 @@ describe("AgentManager fork-on-send (claude dual-writer)", () => {
       } else {
         process.env.CLAUDE_CONFIG_DIR = previousConfigDir;
       }
-      rmSync(work, { recursive: true, force: true });
+      removeTempDirSync(work);
     }
   });
 });

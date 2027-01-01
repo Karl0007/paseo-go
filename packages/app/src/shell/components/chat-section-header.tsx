@@ -3,7 +3,7 @@
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { RefreshCw } from "lucide-react-native";
+import RefreshCw from "lucide-react-native/icons/refresh-cw";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 
 // C12: 44dp touch target for the tiny retry glyph (module const — no per-render

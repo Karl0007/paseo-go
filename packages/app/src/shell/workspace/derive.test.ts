@@ -50,6 +50,7 @@ function hostEntry(
     serverName: serverId,
     isOnline: true,
     repoRoot: `/repo/${projectName}`,
+    worktreeSupport: "supported",
     workspaceCount: workspaces.length,
     workspaces,
     ...overrides,
@@ -320,7 +321,7 @@ describe("buildWorkspaceTree — 物理合并 (cwd + branch)", () => {
       workspacePaths: new Map([
         ["host-a:ws-old", "/repo/paseo"],
         ["host-a:ws-new", "/repo/paseo/"],
-        ["host-a:ws-slash", "\\repo\\paseo\\"],
+        ["host-a:ws-slash", "/repo/paseo///"],
       ]),
     });
     const l1 = section(sections, "host-a").projects[0];
@@ -769,14 +770,14 @@ describe("R2-14 — garbage host dates never produce NaN", () => {
 // (case-sensitive host — folding there would merge genuinely different directories).
 describe("R2-09 — Windows 路径形折叠 (identity only)", () => {
   it.each([
-    ["C:\\x", "c:/x"],
-    ["c:/x", "c:/x"],
-    ["C:\\Work\\Repo\\", "c:/Work/Repo"],
-    ["C:\\", "c:/"],
-    ["c:/", "c:/"],
-    ["\\\\SRV1\\Share\\a", "//srv1/share/a"],
-    ["\\\\?\\C:\\x", "c:/x"],
-    ["\\\\?\\UNC\\SRV\\Share\\a", "//srv/share/a"],
+    ["C:\\x", "C:/x"],
+    ["c:/x", "C:/x"],
+    ["C:\\Work\\Repo\\", "C:/Work/Repo"],
+    ["C:\\", "C:/"],
+    ["c:/", "C:/"],
+    ["\\\\SRV1\\Share\\a", "//SRV1/Share/a"],
+    ["\\\\?\\C:\\x", "C:/x"],
+    ["\\\\?\\UNC\\SRV\\Share\\a", "//SRV/Share/a"],
     ["/a/b", "/a/b"],
     ["/A/B", "/A/B"],
     ["~/ProJ", "~/ProJ"],
@@ -807,7 +808,7 @@ describe("R2-09 — Windows 路径形折叠 (identity only)", () => {
     expect(worktrees).toHaveLength(3);
     const driveRow = worktrees.find((row) => row.workspaceIds.includes("ws-1"));
     expect(driveRow?.workspaceIds).toEqual(["ws-1", "ws-2"]);
-    expect(driveRow?.cwd).toBe("c:/work/repo");
+    expect(driveRow?.cwd).toBe("C:/work/repo");
     expect(worktrees.filter((row) => row.cwd === "/a/b")).toHaveLength(1);
     expect(worktrees.filter((row) => row.cwd === "/A/B")).toHaveLength(1);
   });

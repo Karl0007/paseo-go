@@ -9,7 +9,7 @@ import { Text, View } from "react-native";
 import { router, type Href } from "expo-router";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
-import { Star } from "lucide-react-native";
+import Star from "lucide-react-native/icons/star";
 import { useFileDownload } from "@/hooks/use-file-download";
 import { useSessionStore } from "@/stores/session-store";
 import { shellPreviewHref } from "@/shell/routes";

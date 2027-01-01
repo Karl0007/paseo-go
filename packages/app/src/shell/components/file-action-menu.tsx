@@ -10,7 +10,12 @@ import { useCallback, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
 import * as Haptics from "expo-haptics";
-import { Copy, Download, MessageSquarePlus, Share2, Star, StarOff } from "lucide-react-native";
+import Copy from "lucide-react-native/icons/copy";
+import Download from "lucide-react-native/icons/download";
+import MessageSquarePlus from "lucide-react-native/icons/message-square-plus";
+import Share2 from "lucide-react-native/icons/share-2";
+import Star from "lucide-react-native/icons/star";
+import StarOff from "lucide-react-native/icons/star-off";
 import {
   ContextMenu,
   ContextMenuContent,

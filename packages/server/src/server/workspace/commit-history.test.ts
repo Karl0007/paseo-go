@@ -1,9 +1,9 @@
+import { createTempDirSync, removeTempDirSync } from "../../test-utils/temp-dir.js";
 // Paseo Go KI-7: commit-history parsing, Git-Graph lane assignment, paging and
 // repo-state semantics. Real git repos are built in temp dirs (content-search
 // .test.ts idiom) so the decorate/dag fixtures are git's own output, not mine.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CheckoutHistoryEntry, SessionOutboundMessage } from "../messages.js";
@@ -169,7 +169,7 @@ describe("listCommitHistory (real git repos)", () => {
   }
 
   function makeRepo(name: string): string {
-    const repoDir = mkdtempSync(path.join(tmpdir(), `paseo-history-${name}-`));
+    const repoDir = createTempDirSync(`paseo-history-${name}-`, { cleanup: "manual" });
     dirsToClean.push(repoDir);
     return repoDir;
   }
@@ -210,7 +210,7 @@ describe("listCommitHistory (real git repos)", () => {
   });
 
   afterEach(() => {
-    for (const dir of dirsToClean) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirsToClean) removeTempDirSync(dir);
   });
 
   it("returns full history with refs, lanes and sync facts from a cloned repo", async () => {
