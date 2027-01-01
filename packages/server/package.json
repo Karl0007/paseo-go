@@ -143,7 +143,7 @@
     "@getpaseo/plugin": "0.23.3",
     "@getpaseo/protocol": "0.23.3",
     "@getpaseo/relay": "0.23.3",
-    "@isaacs/ttlcache": "2.1.4",
+    "@isaacs/ttlcache": "3.0.1",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@modelcontextprotocol/server": "2.4.0",
