@@ -156,6 +156,33 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+          cache-dependency-path: packages/app/modules/paseo-tsnet/go/go.sum
+
+      - name: Restore cached embedded Tailscale AAR (arm64-v8a)
+        id: tsnet-aar-cache
+        uses: actions/cache@v4
+        with:
+          path: packages/app/modules/paseo-tsnet/android/libs/tsnetbridge.aar
+          key: tsnet-aar-arm64-go1275-${{ hashFiles('packages/app/modules/paseo-tsnet/go/**', 'packages/app/modules/paseo-tsnet/build-android-aar.sh') }}
+
+      - name: Build embedded Tailscale AAR (arm64-v8a via gomobile)
+        if: steps.tsnet-aar-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packages/app/modules/paseo-tsnet/build-android-aar.sh
+
+      - name: Verify embedded Tailscale AAR is present
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s packages/app/modules/paseo-tsnet/android/libs/tsnetbridge.aar
+          ls -lh packages/app/modules/paseo-tsnet/android/libs/tsnetbridge.aar
+
       - name: Install JS dependencies
         run: node scripts/npm-retry.mjs ci
 

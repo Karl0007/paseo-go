@@ -2,6 +2,8 @@ import { create } from "zustand";
 import * as LegacyFileSystem from "expo-file-system/legacy";
 import type { HostProfile } from "@/types/host-connection";
 import { buildDaemonWebSocketUrl } from "@/utils/daemon-endpoints";
+import { rewriteUrlForTsnetBridge } from "@/shell/tsnet/routing";
+import { getActiveTsnetBridgeEndpoint } from "@/shell/tsnet/store";
 import { isWeb } from "@/constants/platform";
 import { i18n } from "@/i18n/i18next";
 import {
@@ -334,7 +336,7 @@ function resolveDaemonDownloadTarget(
 function buildDownloadUrl(baseUrl: string, token: string): string {
   const url = new URL("/api/files/download", baseUrl);
   url.searchParams.set("token", token);
-  return url.toString();
+  return rewriteUrlForTsnetBridge(url.toString(), getActiveTsnetBridgeEndpoint());
 }
 
 /**

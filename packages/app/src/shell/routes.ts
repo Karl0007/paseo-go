@@ -61,6 +61,8 @@ export const DETAIL = {
   // C33 重命名屏: 行长按菜单与胶囊 ⋯ 的 rename 项 push 进入（菜单本体因此去掉了
   // 输入子页、转回 popover，DESIGN §14.3/§14.4）。
   rename: `/${DETAIL_ROOT_ROUTE}/rename`,
+  // 内置 Tailscale（userspace tsnet）配置与诊断页：从「我的」push 进入。
+  tailscale: `/${DETAIL_ROOT_ROUTE}/tailscale`,
 } as const;
 
 // Preview params ride the query string: paths carry CJK, spaces, '?' and '%', so

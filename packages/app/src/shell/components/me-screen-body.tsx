@@ -34,7 +34,8 @@ import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { SHELL_GO_VERSION, SHELL_MODE_ENV_DEFAULT } from "@/shell/config";
 import { useShellUpdateStore, type ShellUpdatePhase } from "@/shell/update/state";
 import { buildShellOverview } from "@/shell/overview";
-import { OFFICIAL, SHELL_TAB } from "@/shell/routes";
+import { DETAIL, OFFICIAL, SHELL_TAB } from "@/shell/routes";
+import { usePaseoGoTsnetStore } from "@/shell/tsnet/store";
 import { RING_SLOT_ME, ringTabPathForSlot, type RingSlot } from "@/shell/gestures/tab-ring";
 import { useShellRingSwipe } from "@/shell/gestures/use-shell-ring-swipe";
 import { useShellHostStatuses } from "@/shell/runtime/use-shell-host-statuses";
@@ -327,6 +328,24 @@ export function MeScreenBody() {
     // （Main 定稿）。原地留下，toast 说清重启语义；壳数据此刻已真实归零。
     toast.show(t("me.clearDone"));
   }, [t, toast]);
+  const tsnetAvailable = usePaseoGoTsnetStore((state) => state.available);
+  const tsnetEnabled = usePaseoGoTsnetStore((state) => state.enabled);
+  const tsnetStatus = usePaseoGoTsnetStore((state) => state.status);
+  const handleOpenTailscale = useCallback(() => {
+    tapHaptic();
+    router.push(DETAIL.tailscale as Href);
+  }, []);
+  let tsnetHint = t("me.tailscaleOff");
+  if (tsnetStatus.running) {
+    tsnetHint = t("me.tailscaleConnected", {
+      ip: tsnetStatus.tailnetIp4 || tsnetStatus.dnsName || "",
+    });
+  } else if (tsnetStatus.needsLogin) {
+    tsnetHint = t("me.tailscaleNeedsLogin");
+  } else if (tsnetEnabled) {
+    tsnetHint = t("me.tailscaleConnecting");
+  }
+
   const handleClearDataPress = useCallback(() => {
     void handleClearData();
   }, [handleClearData]);
@@ -408,6 +427,17 @@ export function MeScreenBody() {
 
             <Text style={styles.sectionHeader}>{t("me.shellModeHeader")}</Text>
             <View style={styles.card}>
+              {tsnetAvailable ? (
+                <>
+                  <SettingRow
+                    title={t("me.tailscale")}
+                    hint={tsnetHint}
+                    onPress={handleOpenTailscale}
+                    testID="me-tailscale-row"
+                  />
+                  <View style={styles.divider} />
+                </>
+              ) : null}
               <SettingRow
                 title={t("me.shellMode")}
                 hint={t("me.shellModeHint", { env: SHELL_MODE_ENV_DEFAULT ? "on" : "off" })}

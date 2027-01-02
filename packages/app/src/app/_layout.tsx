@@ -152,6 +152,7 @@ import {
   useHosts,
 } from "@/runtime/host-runtime";
 import { getDaemonStartService } from "@/runtime/daemon-start-service";
+import { startPaseoTsnetRuntime } from "@/shell/tsnet/store";
 import {
   selectPresentedMobilePanel,
   usePanelStore,
@@ -311,6 +312,7 @@ function HostRuntimeBootstrapProvider({ children }: { children: ReactNode }) {
   const [isWaitingForHost, setIsWaitingForHost] = useState(true);
   useEffect(() => {
     let isMounted = true;
+    startPaseoTsnetRuntime();
     const store = getHostRuntimeStore();
     const daemonStartService = getDaemonStartService({ store });
     void startHostRuntimeBootstrap({

@@ -1,0 +1,40 @@
+apply plugin: 'com.android.library'
+
+group = 'sh.paseo.tsnet'
+version = '0.1.0'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useCoreDependencies()
+useExpoPublishing()
+useDefaultAndroidSdkVersions()
+
+def tsnetAar = file("libs/tsnetbridge.aar")
+def hasTsnetAar = tsnetAar.exists()
+
+android {
+  namespace "sh.paseo.tsnet"
+
+  defaultConfig {
+    consumerProguardFiles "consumer-proguard-rules.pro"
+  }
+
+  sourceSets {
+    main {
+      if (hasTsnetAar) {
+        java.srcDirs += ['src/withAar/java']
+      } else {
+        java.srcDirs += ['src/noAar/java']
+      }
+    }
+  }
+}
+
+dependencies {
+  if (hasTsnetAar) {
+    implementation(files(tsnetAar))
+  }
+  implementation "androidx.webkit:webkit:1.12.1"
+  testImplementation "junit:junit:4.13.2"
+}

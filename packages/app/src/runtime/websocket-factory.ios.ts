@@ -1,5 +1,6 @@
 import { nativeWebSocketFactory } from "@getpaseo/client/internal/daemon-client-websocket-transport";
 import type { WebSocketFactory } from "@getpaseo/client/internal/daemon-client-transport-types";
+import { withTsnetBridgeRouting } from "@/shell/tsnet/websocket-bridge";
 
 export function withIpv6HandshakeHeaders(nativeFactory: WebSocketFactory): WebSocketFactory {
   const factory: WebSocketFactory = (url, options) => {
@@ -19,7 +20,9 @@ export function withIpv6HandshakeHeaders(nativeFactory: WebSocketFactory): WebSo
   return factory;
 }
 
-const iosWebSocketFactory = withIpv6HandshakeHeaders(nativeWebSocketFactory);
+const iosWebSocketFactory = withTsnetBridgeRouting(
+  withIpv6HandshakeHeaders(nativeWebSocketFactory),
+);
 
 export function createAppWebSocketFactory(): WebSocketFactory {
   return iosWebSocketFactory;
