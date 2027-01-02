@@ -56,13 +56,29 @@ export type PinDropDecision =
   /** Unpinned row moved within the time-derived zone: nothing to persist. */
   | { kind: "none" };
 
+/**
+ * Strips the `"row:"` FlatList/SortableList key prefix from a chat item key so
+ * `decidePinDrop` always compares bare `${serverId}:${agentId}` keys.
+ */
+export function stripChatRowKeyPrefix(key: string): string {
+  return key.startsWith("row:") ? key.slice(4) : key;
+}
+
 export function decidePinDrop(input: {
   droppedKey: string | null;
   visibleRowKeys: readonly string[];
   pinnedIds: readonly string[];
+  /**
+   * True when the dropped row landed below a non-pinned section header
+   * (`header:recent` or `header:offline:*`) in the flattened list — lets a
+   * pinned row dragged into slot 0 of Recent unpin cleanly even with 0 unpinned
+   * rows above it.
+   */
+  droppedBelowNonPinnedHeader?: boolean;
 }): PinDropDecision {
   const pinned = new Set(input.pinnedIds);
-  const { droppedKey, visibleRowKeys } = input;
+  const { visibleRowKeys } = input;
+  const droppedKey = input.droppedKey === null ? null : stripChatRowKeyPrefix(input.droppedKey);
 
   let pinnedAbove = 0;
   let unpinnedAbove = 0;
@@ -80,7 +96,9 @@ export function decidePinDrop(input: {
   }
 
   if (pinned.has(droppedKey)) {
-    if (unpinnedAbove > 0) return { kind: "unpin", key: droppedKey };
+    if (unpinnedAbove > 0 || input.droppedBelowNonPinnedHeader) {
+      return { kind: "unpin", key: droppedKey };
+    }
     return {
       kind: "reorder",
       orderedPinnedKeys: visibleRowKeys.filter((key) => pinned.has(key)),

@@ -9,12 +9,14 @@
 // so the layer stays React-free and unit-testable against a mock client.
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import * as Haptics from "expo-haptics";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { getHostRuntimeStore } from "@/runtime/host-runtime";
 import { confirmDialog, type ConfirmDialogInput } from "@/utils/confirm-dialog";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { useToast } from "@/contexts/toast-context";
+import { archivedAgentsQueryKey } from "@/shell/chats/use-archived-chats";
 import { usePaseoGoArchiveStore } from "@/shell/stores/archive";
 import { usePaseoGoPinsStore } from "@/shell/stores/pins";
 import { OWNERSHIP_SEND_BODY_KEY, decideOwnershipSendWarning } from "@/shell/chats/ownership";
@@ -37,12 +39,14 @@ export interface ShellChatTarget {
   ownership?: string | null;
   externalLooksActive?: boolean | null;
   provider?: string;
+  /** True when the row came from server-archived history (`agent.archivedAt != null`). */
+  serverArchived?: boolean;
 }
 
 /** The daemon surface the action layer needs; `Pick` keeps test doubles honest. */
 export type ShellAgentClientPort = Pick<
   DaemonClient,
-  "cancelAgent" | "deleteAgent" | "refreshAgent" | "updateAgent"
+  "cancelAgent" | "deleteAgent" | "refreshAgent" | "updateAgent" | "archiveAgent" | "unarchiveAgent"
 >;
 
 export type ShellActionTranslate = (key: string, options?: Record<string, unknown>) => string;
@@ -59,6 +63,8 @@ export interface ShellAgentActionDeps {
   confirm?: (input: ConfirmDialogInput) => Promise<boolean>;
   /** Defaults to a light impact tap; injectable so tests stay deterministic. */
   haptic?: () => void;
+  /** Optional hook to invalidate cached server-archived lists after archive/unarchive. */
+  onArchiveChanged?: (serverId: string) => void;
 }
 
 export interface ShellAgentActions {
@@ -76,8 +82,8 @@ export interface ShellAgentActions {
    * store a local alias fallback. Blank input clears the local alias.
    */
   rename: (target: ShellChatTarget, alias: string) => Promise<void>;
-  archive: (target: ShellChatTarget) => void;
-  unarchive: (target: ShellChatTarget) => void;
+  archive: (target: ShellChatTarget) => Promise<void>;
+  unarchive: (target: ShellChatTarget) => Promise<void>;
   stop: (target: ShellChatTarget) => Promise<void>;
   /** C24 (imported-only row): re-sync the daemon copy from the source session file. */
   refresh: (target: ShellChatTarget) => Promise<void>;
@@ -99,7 +105,7 @@ function errorText(error: unknown): string {
 }
 
 export function createShellAgentActions(deps: ShellAgentActionDeps): ShellAgentActions {
-  const { t, notify, reportError } = deps;
+  const { t, notify, reportError, onArchiveChanged } = deps;
   const getClient =
     deps.getClient ??
     ((serverId: string): ShellAgentClientPort | null => getHostRuntimeStore().getClient(serverId));
@@ -147,15 +153,34 @@ export function createShellAgentActions(deps: ShellAgentActionDeps): ShellAgentA
         reportError(t("chats.errors.actionFailed"), errorText(error));
       }
     },
-    archive: (target) => {
+    archive: async (target) => {
       haptic();
       usePaseoGoArchiveStore.getState().archive(target.key);
       notify(t("chats.toast.archived"));
+      const client = getClient(target.serverId);
+      if (!client) return;
+      try {
+        await client.archiveAgent(target.agentId);
+        onArchiveChanged?.(target.serverId);
+      } catch {
+        // Local archive already hid the chat cleanly; older/offline daemons fall back to shell-local archive.
+      }
     },
-    unarchive: (target) => {
+    unarchive: async (target) => {
       haptic();
       usePaseoGoArchiveStore.getState().unarchive(target.key);
-      notify(t("chats.toast.unarchived"));
+      const client = getClient(target.serverId);
+      if (!client || !target.serverArchived) {
+        notify(t("chats.toast.unarchived"));
+        return;
+      }
+      try {
+        await client.unarchiveAgent(target.agentId);
+        onArchiveChanged?.(target.serverId);
+        notify(t("chats.toast.unarchived"));
+      } catch (error) {
+        reportError(t("chats.errors.actionFailed"), errorText(error));
+      }
     },
     stop: async (target) => {
       haptic();
@@ -233,6 +258,7 @@ export function createShellAgentActions(deps: ShellAgentActionDeps): ShellAgentA
       usePaseoGoArchiveStore.getState().unarchive(target.key);
       usePaseoGoReadStateStore.getState().clear(target.key);
       usePaseoGoStickyPreviewStore.getState().forget(target.key);
+      onArchiveChanged?.(target.serverId);
       notify(t("chats.toast.deleted"));
     },
     reorderPinned: (orderedKeys) => {
@@ -298,6 +324,7 @@ export function chatMenuPlan(state: ChatMenuRowState): ChatMenuPlanItem[] {
 export function useShellAgentActions(): ShellAgentActions {
   const { t } = useTranslation(SHELL_I18N_NAMESPACE);
   const toast = useToast();
+  const queryClient = useQueryClient();
   const notify = useCallback((message: string) => toast.show(message), [toast]);
   // C12: 错误反馈统一走官方 toast.error（成功/信息一直是 toast.show）——
   // 同一操作层不再一半 Alert 一半 toast。
@@ -305,9 +332,16 @@ export function useShellAgentActions(): ShellAgentActions {
     (title: string, message: string) => toast.error(`${title}: ${message}`),
     [toast],
   );
+  const onArchiveChanged = useCallback(
+    (serverId: string) => {
+      void queryClient.invalidateQueries({ queryKey: archivedAgentsQueryKey(serverId) });
+      void getHostRuntimeStore().refreshDirectories(serverId);
+    },
+    [queryClient],
+  );
   const translate = t as ShellActionTranslate;
   return useMemo(
-    () => createShellAgentActions({ t: translate, notify, reportError }),
-    [translate, notify, reportError],
+    () => createShellAgentActions({ t: translate, notify, reportError, onArchiveChanged }),
+    [translate, notify, reportError, onArchiveChanged],
   );
 }

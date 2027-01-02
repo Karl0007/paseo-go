@@ -119,6 +119,31 @@ describe("decidePinDrop: zone boundary decides the drop's meaning", () => {
     ).toEqual({ kind: "reorder", orderedPinnedKeys: ["p2", "p1"] });
   });
 
+  it("strips the SortableList row: prefix from movedKey so dragging to pin works", () => {
+    expect(
+      decidePinDrop({
+        droppedKey: "row:u1",
+        visibleRowKeys: ["u1", "r1", "r2"],
+        pinnedIds: [],
+      }),
+    ).toEqual({ kind: "pin-at", key: "u1", index: 0 });
+    expect(
+      decidePinDrop({
+        droppedKey: "row:u1",
+        visibleRowKeys: ["p1", "u1", "p2", "r1"],
+        pinnedIds: ["p1", "p2"],
+      }),
+    ).toEqual({ kind: "pin-at", key: "u1", index: 1 });
+    expect(
+      decidePinDrop({
+        droppedKey: "row:p1",
+        visibleRowKeys: ["p1", "r1"],
+        pinnedIds: ["p1"],
+        droppedBelowNonPinnedHeader: true,
+      }),
+    ).toEqual({ kind: "unpin", key: "p1" });
+  });
+
   it("stale pins hidden from the directory never enter the reorder", () => {
     expect(
       decidePinDrop({

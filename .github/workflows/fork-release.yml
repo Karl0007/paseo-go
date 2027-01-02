@@ -250,7 +250,7 @@ jobs:
           - runner: windows-latest
             key: windows
             build_flags: --win --x64
-          - runner: ubuntu-latest
+          - runner: ubuntu-24.04
             key: linux
             build_flags: --linux --x64
     name: Desktop (${{ matrix.key }})

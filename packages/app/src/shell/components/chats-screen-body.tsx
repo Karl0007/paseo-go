@@ -73,7 +73,7 @@ import {
   type SortableListRenderItemInfo,
 } from "@/dnd";
 import { useToast } from "@/contexts/toast-context";
-import { useAggregatedAgents } from "@/hooks/use-aggregated-agents";
+import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
 import { getHostRuntimeStore, useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import {
@@ -86,7 +86,13 @@ import {
   type ChatSectionKind,
 } from "@/shell/chats/derive";
 import { createChatOpener } from "@/shell/chats/open-agent";
-import { chatGestureBandProps, decidePinDrop, dispatchPinDrop } from "@/shell/chats/drag-drop";
+import {
+  chatGestureBandProps,
+  decidePinDrop,
+  dispatchPinDrop,
+  stripChatRowKeyPrefix,
+} from "@/shell/chats/drag-drop";
+import { useShellArchivedAgents } from "@/shell/chats/use-archived-chats";
 import {
   RING_SLOT_CHATS_ARCHIVED,
   ringSectionForSlot,
@@ -102,6 +108,7 @@ import {
   type ShellChatAgent,
 } from "@/shell/components/chat-list-row";
 import { ChatSectionHeader } from "@/shell/components/chat-section-header";
+import { useShellRowMenuStore } from "@/shell/components/chat-row-menu";
 import { createDragLockHandoff } from "@/shell/components/use-shell-row-drag-menu";
 import { ChatsHeader, type ChatListFilter } from "@/shell/components/chats-header";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
@@ -284,6 +291,7 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
   const hosts = useHosts();
   const hostRegistryStatus = useHostRegistryStatus();
   const { agents, isInitialLoad, refreshAll } = useAggregatedAgents();
+  const { serverArchivedAgents, refetchArchived } = useShellArchivedAgents(hosts);
 
   const pinnedIds = usePaseoGoPinsStore((state) => state.pinnedIds);
   const aliases = usePaseoGoPinsStore((state) => state.aliases);
@@ -427,15 +435,37 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     });
   }, [agents, pruneAbsentPreviews]);
 
+  const archivedAgentsList = useMemo(() => {
+    const merged: AggregatedAgent[] = [];
+    const seen = new Set<string>();
+    for (const agent of agents) {
+      const key = `${agent.serverId}:${agent.id}`;
+      if (archivedSet.has(key) || Boolean(agent.archivedAt)) {
+        seen.add(key);
+        merged.push(agent);
+      }
+    }
+    for (const agent of serverArchivedAgents) {
+      const key = `${agent.serverId}:${agent.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(agent);
+    }
+    return merged;
+  }, [agents, archivedSet, serverArchivedAgents]);
+
   // One pass over the directory into derivation inputs; grouping/sorting/unread are
   // the pure derive module's job (and its unit tests' subject). The archived filter
-  // inverts the membership: only archived rows enter, and neither the pin group nor
-  // the hiding rule applies to them.
+  // combines shell-local archived rows with server-archived history from daemons.
   const items = useMemo(() => {
-    let inputs: ShellChatAgent[] = agents.map((agent) => ({
+    const sourceAgents = archivedOnly ? archivedAgentsList : agents;
+    const inputs: ShellChatAgent[] = sourceAgents.map((agent) => ({
       key: `${agent.serverId}:${agent.id}`,
       serverId: agent.serverId,
-      lastActivityAt: finiteTimeMs(agent.lastActivityAt) ?? 0,
+      lastActivityAt:
+        finiteTimeMs(
+          archivedOnly ? (agent.archivedAt ?? agent.lastActivityAt) : agent.lastActivityAt,
+        ) ?? 0,
       attentionTimestamp: finiteTimeMs(agent.attentionTimestamp),
       bucket: deriveSidebarStateBucket({
         status: agent.status,
@@ -445,7 +475,6 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
       }),
       agent,
     }));
-    if (archivedOnly) inputs = inputs.filter((agent) => archivedSet.has(agent.key));
     const sections = deriveChatSections({
       agents: inputs,
       pinnedIds: archivedOnly ? [] : pinnedIds,
@@ -463,8 +492,8 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     );
   }, [
     agents,
+    archivedAgentsList,
     archivedOnly,
-    archivedSet,
     pinnedIds,
     archivedIds,
     lastReadAt,
@@ -475,10 +504,7 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
     t,
   ]);
 
-  const archivedCount = useMemo(
-    () => agents.filter((agent) => archivedSet.has(`${agent.serverId}:${agent.id}`)).length,
-    [agents, archivedSet],
-  );
+  const archivedCount = archivedAgentsList.length;
 
   const [refreshing, setRefreshing] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -497,7 +523,10 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
   const gestureLiveRef = useRef(false);
   const handleRefresh = useCallback(() => {
     const swallowed = gestureLiveRef.current;
-    if (!swallowed) refreshAll();
+    if (!swallowed) {
+      refreshAll();
+      refetchArchived();
+    }
     // A swallowed pull still needs its spinner put back down: the control raises
     // its own before JS hears the event, and RN only calls native `setRefreshing`
     // when the prop CHANGES — so the true→false cycle IS the reconciliation
@@ -508,7 +537,7 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
       () => setRefreshing(false),
       swallowed ? 0 : REFRESH_SETTLE_MS,
     );
-  }, [refreshAll]);
+  }, [refetchArchived, refreshAll]);
   useEffect(
     () => () => {
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
@@ -563,14 +592,28 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
       // R2-01: release the scroll lock FIRST — above the search-mode early
       // return, so no branch can strand the list unlocked-but-scroll-off.
       dragLockHandoff.release();
+      useShellRowMenuStore.getState().close();
       if (normalizedQuery.length > 0) return;
-      const droppedKey = draggedKeyRef.current ?? movedKey;
+      // SortableList's `movedKey` carries the FlatList keyExtractor `"row:"` prefix;
+      // strip it and prefer SortableList's authoritative moved key over any ref.
+      const normalizedMoved = stripChatRowKeyPrefix(movedKey);
+      const droppedKey = normalizedMoved || draggedKeyRef.current;
       draggedKeyRef.current = null;
       const visibleRowKeys: string[] = [];
       const targetByKey = new Map<string, ShellChatTarget>();
+      let seenNonPinnedHeader = false;
+      let droppedBelowNonPinnedHeader = false;
       for (const item of nextItems) {
-        if (item.type !== "row") continue;
+        if (item.type === "section-header") {
+          if (item.section.kind === "recent" || item.section.kind === "offline") {
+            seenNonPinnedHeader = true;
+          }
+          continue;
+        }
         const key = item.row.agent.key;
+        if (key === droppedKey && seenNonPinnedHeader) {
+          droppedBelowNonPinnedHeader = true;
+        }
         visibleRowKeys.push(key);
         targetByKey.set(key, {
           key,
@@ -578,10 +621,18 @@ export function ChatsScreenBody({ selectedAgentKey = null }: ShellScreenBodyProp
           agentId: item.row.agent.agent.id,
         });
       }
-      dispatchPinDrop(decidePinDrop({ droppedKey, visibleRowKeys, pinnedIds }), {
-        actions,
-        targetOf: (key) => targetByKey.get(key) ?? null,
-      });
+      dispatchPinDrop(
+        decidePinDrop({
+          droppedKey,
+          visibleRowKeys,
+          pinnedIds,
+          droppedBelowNonPinnedHeader,
+        }),
+        {
+          actions,
+          targetOf: (key) => targetByKey.get(key) ?? null,
+        },
+      );
     },
     [actions, dragLockHandoff, pinnedIds, normalizedQuery],
   );

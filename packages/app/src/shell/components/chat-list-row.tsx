@@ -33,7 +33,7 @@
 // ContextMenu/ContextMenuTrigger stay as the press primitive + context provider
 // only: no ChatRowMenuContent is mounted here anymore, so the engine's Modal
 // never materialises for chat rows.
-import { memo, useCallback, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { ActivityIndicator, Pressable, Text, View, type GestureResponderEvent } from "react-native";
 import { router } from "expo-router";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -485,7 +485,9 @@ function ChatRowInner({
 
   const alias = usePaseoGoPinsStore((state) => state.aliases[agent.key]);
   const pinned = usePaseoGoPinsStore((state) => state.pinnedIds.includes(agent.key));
-  const archived = usePaseoGoArchiveStore((state) => state.archivedIds.includes(agent.key));
+  const localArchived = usePaseoGoArchiveStore((state) => state.archivedIds.includes(agent.key));
+  const serverArchived = Boolean(agent.agent.archivedAt);
+  const archived = localArchived || serverArchived;
 
   // Stable per row: the screen's recorder stays referentially stable while the
   // key is captured here (DraggableFlatList keeps cell props identity-tight).
@@ -505,6 +507,7 @@ function ChatRowInner({
       ownership: agent.agent.ownership,
       externalLooksActive: agent.agent.externalLooksActive,
       provider: agent.agent.provider,
+      serverArchived,
     }),
     [
       agent.key,
@@ -513,6 +516,7 @@ function ChatRowInner({
       agent.agent.ownership,
       agent.agent.externalLooksActive,
       agent.agent.provider,
+      serverArchived,
     ],
   );
   // Title priority: local alias > server `agent.title` > `项目(worktree)` > untitled.
@@ -620,6 +624,19 @@ function ChatRowInner({
     onDragStart: handleDragStart,
     onGestureLockChange,
   });
+
+  // Sync SortableList drag lifecycle with the row menu & gesture lock:
+  // closing any open menu as soon as SortableList lifts the cell, and releasing
+  // the gesture lock if a drag ends without reordering (in-place / cancelled drop).
+  const wasDraggingRef = useRef(false);
+  useEffect(() => {
+    if (isActive) {
+      menuController.closeMenu();
+    } else if (wasDraggingRef.current) {
+      onGestureLockChange?.(false);
+    }
+    wasDraggingRef.current = isActive;
+  }, [isActive, menuController, onGestureLockChange]);
 
   const handlePress = useCallback(() => {
     // A finished long press (menu or drag) swallows the press that follows it —

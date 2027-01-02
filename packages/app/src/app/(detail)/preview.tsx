@@ -8,6 +8,7 @@
 // and the >5MB text gate; if the host is offline the extension-only plan still
 // renders and FilePane shows its own disconnected state.
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import type { JsonValue } from "@getpaseo/protocol/agent-types";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -24,10 +25,18 @@ import Star from "lucide-react-native/icons/star";
 import { Button } from "@/components/ui/button";
 import { FilePane } from "@/file-pane/pane";
 import { useFileDownload } from "@/hooks/use-file-download";
+import {
+  createPaneFocusContextValue,
+  PaneFocusProvider,
+  PaneProvider,
+  type PaneCommands,
+  type PaneContextValue,
+} from "@/panels/pane-context";
 import { useSessionStore } from "@/stores/session-store";
 import { parentExplorerPath } from "@/utils/explorer-paths";
+import { parseWorkspaceRef, workspaceRef } from "@/workspace/ref";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
-import { SHELL } from "@/shell/routes";
+import { SHELL, shellPreviewHref } from "@/shell/routes";
 import { previewKind, type ShellPreviewPlan } from "@/shell/files/preview-kind";
 import { resolvePreviewRoot } from "@/shell/files/preview-root";
 import { usePaseoGoFavoritesStore } from "@/shell/stores/favorites";
@@ -112,14 +121,96 @@ function FileCard({
   );
 }
 
+const NOOP = () => {};
+
+/**
+ * Provides the official `PaneProvider` + `PaneFocusProvider` contract that `FilePane`
+ * (`useFilePanelChoice` / `FilePanelView` / `usePanelTab`) requires when mounted
+ * inside the shell's standalone `(detail)/preview` route.
+ */
+export function ShellPreviewPaneBoundary({
+  serverId,
+  workspaceId,
+  workspaceRoot,
+  filePath,
+  onClose,
+  children,
+}: {
+  serverId: string;
+  workspaceId: string;
+  workspaceRoot: string;
+  filePath: string;
+  onClose: () => void;
+  children: ReactElement;
+}): ReactElement {
+  const workspace = useMemo(
+    () =>
+      parseWorkspaceRef({ serverId, workspaceId: workspaceId || "preview" }) ??
+      workspaceRef(serverId || "preview", "preview"),
+    [serverId, workspaceId],
+  );
+  const tabId = `shell-preview:${serverId}:${workspaceRoot}:${filePath}`;
+  const [tabState, setTabState] = useState<JsonValue | undefined>(undefined);
+  useEffect(() => {
+    setTabState(undefined);
+  }, [tabId]);
+  const target = useMemo(() => ({ kind: "file" as const, path: filePath }), [filePath]);
+  const commands = useMemo<PaneCommands>(
+    () => ({
+      openTab: NOOP,
+      openPreferredTarget: NOOP,
+      closeCurrentTab: onClose,
+      retargetCurrentTab: NOOP,
+      setCurrentTabState: setTabState,
+      openFileInWorkspace: (request) => {
+        const nextPath = request.location.path;
+        const nextName = nextPath.split(/[/\\]/).pop() || nextPath;
+        router.push(
+          shellPreviewHref({
+            serverId,
+            workspaceId,
+            workspaceRoot,
+            path: nextPath,
+            name: nextName,
+          }),
+        );
+      },
+      openImportSheet: NOOP,
+    }),
+    [onClose, serverId, workspaceId, workspaceRoot],
+  );
+  const paneValue = useMemo<PaneContextValue>(
+    () => ({
+      workspace,
+      tabId,
+      paneId: null,
+      host: "sheet",
+      commands,
+    }),
+    [commands, tabId, workspace],
+  );
+  const focusValue = useMemo(
+    () => createPaneFocusContextValue({ isWorkspaceFocused: true, isPaneFocused: true }),
+    [],
+  );
+
+  return (
+    <PaneProvider value={paneValue} target={target} state={tabState} panelRevision={0}>
+      <PaneFocusProvider value={focusValue}>{children}</PaneFocusProvider>
+    </PaneProvider>
+  );
+}
+
 interface PreviewBodyProps {
   plan: ShellPreviewPlan;
   serverId: string;
+  workspaceId: string;
   workspaceRoot: string;
   filePath: string;
   fileName: string;
   stat: FileStat | null;
   onDownload: () => void;
+  onClose: () => void;
 }
 
 // Dispatch half of the ruling: FilePane for everything the official pipeline can
@@ -128,11 +219,13 @@ interface PreviewBodyProps {
 function PreviewBody({
   plan,
   serverId,
+  workspaceId,
   workspaceRoot,
   filePath,
   fileName,
   stat,
   onDownload,
+  onClose,
 }: PreviewBodyProps): ReactElement {
   const { t } = useTranslation(SHELL_I18N_NAMESPACE);
   const cardRows = useMemo<CardRow[]>(() => {
@@ -193,13 +286,22 @@ function PreviewBody({
     );
   }
   return (
-    <FilePane
-      key={`${serverId}:${workspaceRoot}:${filePath}`}
+    <ShellPreviewPaneBoundary
       serverId={serverId}
+      workspaceId={workspaceId}
       workspaceRoot={workspaceRoot}
-      location={location}
-      navigationRevision={0}
-    />
+      filePath={filePath}
+      onClose={onClose}
+    >
+      <FilePane
+        key={`${serverId}:${workspaceRoot}:${filePath}`}
+        serverId={serverId}
+        workspaceId={workspaceId || null}
+        workspaceRoot={workspaceRoot}
+        location={location}
+        navigationRevision={0}
+      />
+    </ShellPreviewPaneBoundary>
   );
 }
 
@@ -331,11 +433,13 @@ export default function ShellPreviewScreen() {
       <PreviewBody
         plan={plan}
         serverId={serverId}
+        workspaceId={workspaceId}
         workspaceRoot={workspaceRoot}
         filePath={scopedPath}
         fileName={fileName}
         stat={stat}
         onDownload={runDownload}
+        onClose={handleBack}
       />
     );
   }

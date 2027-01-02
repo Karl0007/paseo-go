@@ -55,6 +55,8 @@ function makeClient() {
       requestId: "test-refresh",
     })),
     updateAgent: vi.fn(async () => {}),
+    archiveAgent: vi.fn(async () => ({ archivedAt: "2027-01-02T00:00:00.000Z" })),
+    unarchiveAgent: vi.fn(async () => {}),
   };
 }
 
@@ -134,13 +136,17 @@ describe("local actions", () => {
     expect(deps.notify).not.toHaveBeenCalled();
   });
 
-  it("archive / unarchive drive the archive store", () => {
-    const { deps } = makeDeps(null);
+  it("archive / unarchive drive the archive store and sync with the daemon when online", async () => {
+    const client = makeClient();
+    const { deps } = makeDeps(client);
     const actions = createShellAgentActions(deps);
-    actions.archive(target);
+    await actions.archive(target);
     expect(usePaseoGoArchiveStore.getState().archivedIds).toEqual(["s1:a1"]);
-    actions.unarchive(target);
+    expect(client.archiveAgent).toHaveBeenCalledWith("a1");
+
+    await actions.unarchive({ ...target, serverArchived: true });
     expect(usePaseoGoArchiveStore.getState().archivedIds).toEqual([]);
+    expect(client.unarchiveAgent).toHaveBeenCalledWith("a1");
     expect(deps.notify.mock.calls.map(([message]) => message)).toEqual([
       "chats.toast.archived",
       "chats.toast.unarchived",
