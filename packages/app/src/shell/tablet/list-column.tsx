@@ -33,6 +33,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 import { ChatsScreenBody } from "@/shell/components/chats-screen-body";
+import { CommonScreenBody } from "@/shell/components/common-screen-body";
 import { MeScreenBody } from "@/shell/components/me-screen-body";
 import { WorkspaceScreenBody } from "@/shell/components/workspace-screen-body";
 import { useTabletColumns } from "./form-factor";
@@ -98,6 +99,7 @@ export function TabletListColumn({ section }: { section: TabletSection }) {
 function renderSectionBody(section: TabletSection, selectedAgentKey: string | null) {
   if (section === "chats") return <ChatsScreenBody selectedAgentKey={selectedAgentKey} />;
   if (section === "workspace") return <WorkspaceScreenBody selectedAgentKey={selectedAgentKey} />;
+  if (section === "common") return <CommonScreenBody />;
   return <MeScreenBody />;
 }
 

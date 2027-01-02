@@ -29,6 +29,7 @@ class PaseoTsnetModule : Module() {
       }
     }
     val adapter = TsnetEngineFactory.create(ctx, stateDir, bridge) { statusJson ->
+      TsnetTailnetHostMatcher.updateFromStatusJson(statusJson)
       mainHandler.post {
         runCatching { sendEvent("onStatusChange", mapOf("statusJson" to statusJson)) }
       }
@@ -70,6 +71,7 @@ class PaseoTsnetModule : Module() {
     AsyncFunction("logout") {
       netBridge?.stopMonitoring()
       TsnetWebViewProxy.disable()
+      appContext.reactContext?.let { PaseoTsnetWebView.clearTrustedCerts(it) }
       ioExecutor.submit {
         ensureEngine().logout()
       }.get()
@@ -92,11 +94,15 @@ class PaseoTsnetModule : Module() {
     }
 
     AsyncFunction("getStatus") {
-      ioExecutor.submit<String> { ensureEngine().getStatusJson() }.get()
+      val statusJson = ioExecutor.submit<String> { ensureEngine().getStatusJson() }.get()
+      TsnetTailnetHostMatcher.updateFromStatusJson(statusJson)
+      statusJson
     }
 
     AsyncFunction("getPeers") {
-      ioExecutor.submit<String> { ensureEngine().getPeersJson() }.get()
+      val peersJson = ioExecutor.submit<String> { ensureEngine().getPeersJson() }.get()
+      TsnetTailnetHostMatcher.updateFromPeersJson(peersJson)
+      peersJson
     }
 
     AsyncFunction("testDial") { hostPort: String, timeoutMs: Int? ->
@@ -110,11 +116,69 @@ class PaseoTsnetModule : Module() {
         return@AsyncFunction TsnetWebViewProxy.disable()
       }
       val statusJson = ioExecutor.submit<String> { ensureEngine().getStatusJson() }.get()
+      TsnetTailnetHostMatcher.updateFromStatusJson(statusJson)
       val proxyPort = runCatching { JSONObject(statusJson).optInt("proxyPort", 0) }.getOrDefault(0)
       if (proxyPort <= 0) {
         return@AsyncFunction false
       }
       TsnetWebViewProxy.enable(proxyPort)
+    }
+
+    AsyncFunction("clearTrustedCerts") {
+      appContext.reactContext?.let { PaseoTsnetWebView.clearTrustedCerts(it) }
+      true
+    }
+
+    OnActivityResult { _, payload ->
+      if (payload.requestCode == PaseoTsnetFileChooserBridge.REQUEST_CODE) {
+        PaseoTsnetFileChooserBridge.handleActivityResult(payload.resultCode, payload.data)
+      }
+    }
+
+    View(PaseoTsnetWebView::class) {
+      Events(
+        "onNavigationStateChange",
+        "onProgress",
+        "onLoadError",
+        "onSslError",
+        "onDownloadRequest",
+      )
+
+      Prop("initialUrl") { view: PaseoTsnetWebView, url: String ->
+        view.setInitialUrl(url)
+      }
+
+      Prop("desktopMode") { view: PaseoTsnetWebView, enabled: Boolean ->
+        view.setDesktopMode(enabled)
+      }
+
+      AsyncFunction("loadUrl") { view: PaseoTsnetWebView, url: String ->
+        view.loadUrl(url)
+      }
+
+      AsyncFunction("goBack") { view: PaseoTsnetWebView ->
+        view.goBack()
+      }
+
+      AsyncFunction("goForward") { view: PaseoTsnetWebView ->
+        view.goForward()
+      }
+
+      AsyncFunction("reload") { view: PaseoTsnetWebView ->
+        view.reload()
+      }
+
+      AsyncFunction("stopLoading") { view: PaseoTsnetWebView ->
+        view.stopLoading()
+      }
+
+      AsyncFunction("respondSslError") { view: PaseoTsnetWebView, proceed: Boolean, remember: Boolean ->
+        view.respondSslError(proceed, remember)
+      }
+
+      OnViewDestroys { view: PaseoTsnetWebView ->
+        view.dispose()
+      }
     }
 
     OnDestroy {

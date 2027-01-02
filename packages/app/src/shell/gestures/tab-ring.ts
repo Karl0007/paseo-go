@@ -28,16 +28,18 @@ import type { ShellTab } from "../stores/settings";
 export const RING_SLOT_CHATS_ACTIVE = 0;
 export const RING_SLOT_CHATS_ARCHIVED = 1;
 export const RING_SLOT_WORKSPACE = 2;
-export const RING_SLOT_ME = 3;
+export const RING_SLOT_COMMON = 3;
+export const RING_SLOT_ME = 4;
 
 export type RingSlot =
   | typeof RING_SLOT_CHATS_ACTIVE
   | typeof RING_SLOT_CHATS_ARCHIVED
   | typeof RING_SLOT_WORKSPACE
+  | typeof RING_SLOT_COMMON
   | typeof RING_SLOT_ME;
 
-/** 线性环四格：进行中/已归档/工作区/我的。 */
-export const RING_SLOT_COUNT = 4;
+/** 线性环五格：进行中/已归档/工作区/常用/我的。 */
+export const RING_SLOT_COUNT = 5;
 
 /** 前进=切右边页签的手势（手指左滑）；后退=手指右滑。 */
 export type RingDirection = "forward" | "back";
@@ -47,6 +49,7 @@ const RING_SECTIONS: readonly ShellTab[] = [
   SHELL_TAB.chats,
   SHELL_TAB.chats,
   SHELL_TAB.workspace,
+  SHELL_TAB.common,
   SHELL_TAB.me,
 ];
 
@@ -54,6 +57,7 @@ const RING_SECTIONS: readonly ShellTab[] = [
 const RING_TAB_HEAD: Record<ShellTab, RingSlot> = {
   [SHELL_TAB.chats]: RING_SLOT_CHATS_ACTIVE,
   [SHELL_TAB.workspace]: RING_SLOT_WORKSPACE,
+  [SHELL_TAB.common]: RING_SLOT_COMMON,
   [SHELL_TAB.me]: RING_SLOT_ME,
 };
 
@@ -75,6 +79,7 @@ export function ringSectionForSlot(slot: RingSlot): ShellTab {
 export function ringTabPathForSlot(slot: RingSlot): string {
   const section = ringSectionForSlot(slot);
   if (section === SHELL_TAB.workspace) return SHELL.workspace;
+  if (section === SHELL_TAB.common) return SHELL.common;
   if (section === SHELL_TAB.me) return SHELL.me;
   return SHELL.chats;
 }

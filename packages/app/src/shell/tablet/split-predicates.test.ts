@@ -27,12 +27,9 @@ describe("shouldActivateTabletSplit", () => {
 });
 
 describe("isFullBleedPathname", () => {
-  it.each(["/welcome", "/welcome?firstRun=1", "/welcome/x"])(
-    "keeps %s full-window",
-    (pathname) => {
-      expect(isFullBleedPathname(pathname)).toBe(true);
-    },
-  );
+  it.each(["/welcome", "/welcome?firstRun=1", "/welcome/x"])("keeps %s full-window", (pathname) => {
+    expect(isFullBleedPathname(pathname)).toBe(true);
+  });
   it.each([
     "/",
     "/chats",
@@ -52,6 +49,7 @@ describe("tabletSectionForPathname", () => {
     ["/workspace", "workspace"],
     ["/files/host%3A1/wid", "workspace"],
     ["/files/a/b", "workspace"],
+    ["/common", "common"],
     ["/me", "me"],
   ] as const)("maps %s → %s", (pathname, section) => {
     expect(tabletSectionForPathname(pathname)).toBe(section);

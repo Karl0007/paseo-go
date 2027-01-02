@@ -2,6 +2,7 @@
   "tabs": {
     "chats": "对话",
     "workspace": "工作区",
+    "common": "常用",
     "me": "我的"
   },
   "search": {
@@ -339,7 +340,7 @@
     "tailscaleConnecting": "正在连接 Tailnet…",
     "tailscaleOff": "未开启 · 与手机 VPN 冲突时可启用内置连接",
     "shellMode": "壳模式",
-    "shellModeHint": "开启后进入 Paseo Go 三 tab 而非官方首页，切换即时生效；也可在官方全局设置中随时切回。环境默认值：{{env}}。",
+    "shellModeHint": "开启后进入 Paseo Go 四 tab 而非官方首页，切换即时生效；也可在官方全局设置中随时切回。环境默认值：{{env}}。",
     "theme": "主题",
     "themeHint": "写入官方外观设置，即时生效。",
     "themeAuto": "跟随",
@@ -388,8 +389,77 @@
     "detailPlaceholder": {
       "chats": "选择对话在此查看",
       "workspace": "选择项目或对话在此查看",
+      "common": "选择内网网页、快捷指令或收藏文件在此查看",
       "me": "选择设置项在此查看"
     }
+  },
+  "common": {
+    "title": "常用",
+    "quickUrlPlaceholder": "输入内网网址，如 100.x.y.z:3000 或 *.ts.net",
+    "quickUrlOpen": "打开",
+    "tsnetReady": "内置 Tailscale 已连接 · {{ip}}",
+    "tsnetOff": "内置 Tailscale 未连接 · 点此配置（与手机 VPN 共存）",
+    "webSection": "内网网页 / 控制台",
+    "addWeb": "添加网页",
+    "webEmpty": "还没有保存内网网页——点右上角「添加网页」，或直接在上方地址栏输入打开。",
+    "commandsSection": "快捷指令",
+    "commandsEmpty": "还没有快捷指令——点右上角「新建快捷指令」，一键发给 agent 执行。",
+    "favoritesSection": "收藏文件",
+    "favoritesEmpty": "还没有收藏文件——在「工作区」浏览文件时点击星标即可加入这里。"
+  },
+  "bookmarks": {
+    "newTitle": "添加内网网页",
+    "editTitle": "编辑内网网页",
+    "titleField": "名称（可选）",
+    "titlePlaceholder": "例如：Proxmox 控制台 / Grafana",
+    "urlField": "网址",
+    "urlPlaceholder": "http://100.x.y.z:3000 或 https://host.tailxxx.ts.net",
+    "noteField": "备注（可选）",
+    "notePlaceholder": "例如：家里主机管理后台",
+    "desktopModeField": "默认使用桌面版视图",
+    "desktopModeHint": "发送桌面浏览器 UA，适合 Proxmox / Portainer / Grafana 等管理后台。",
+    "pinnedField": "置顶显示",
+    "pinnedHint": "将此网页固定在内网网页列表顶部。",
+    "save": "保存",
+    "menu": {
+      "open": "打开网页",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "edit": "编辑",
+      "delete": "删除",
+      "deleteConfirmTitle": "删除网页书签？",
+      "deleteConfirmMessage": "确定删除「{{title}}」？此操作不可撤销。",
+      "deleteConfirm": "删除",
+      "deleteCancel": "取消"
+    },
+    "toast": {
+      "saved": "已保存到常用网页",
+      "updated": "已更新网页书签",
+      "deleted": "已删除「{{title}}」"
+    },
+    "errors": {
+      "invalidUrl": "请输入有效的 http:// 或 https:// 网址"
+    }
+  },
+  "browser": {
+    "titleFallback": "内网浏览",
+    "urlPlaceholder": "输入网址（支持 100.x.y.z / *.ts.net）",
+    "go": "前往",
+    "cancel": "取消",
+    "desktopOn": "已切换为桌面版视图",
+    "desktopOff": "已切换为移动版视图",
+    "sslTailnetTitle": "信任此 Tailnet 自签名证书？",
+    "sslTailnetMessage": "主机：{{host}}\n指纹（SHA-256）：\n{{fingerprint}}\n\n仅对当前 Tailnet 主机记住此指纹；若证书变化会再次确认。",
+    "sslTrust": "信任并继续",
+    "sslCancel": "取消加载",
+    "sslPublicBlocked": "已阻止公网无效 HTTPS 证书（{{host}}）",
+    "loadError": "页面加载失败：{{description}}",
+    "downloadHint": "正在外部打开下载链接：{{filename}}",
+    "unsupportedTitle": "当前平台不支持内嵌 Tailnet 浏览器",
+    "unsupportedHint": "内置 Tailnet WebView 代理目前仅在 Android 安装包中可用，你也可以在系统浏览器中打开该网址。",
+    "openExternal": "在外部浏览器打开",
+    "tsnetNotReadyHint": "内置 Tailscale 尚未连接，若当前未开启系统 Tailscale，内网地址可能无法访问。",
+    "configureTailscale": "配置内置 Tailscale"
   },
   "tailscale": {
     "title": "内置 Tailscale",

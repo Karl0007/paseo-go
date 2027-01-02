@@ -21,7 +21,7 @@ export function paneFadeTargets(
   visited: readonly TabletSection[],
   active: TabletSection,
 ): Record<TabletSection, 0 | 1> {
-  const targets = { chats: 0, workspace: 0, me: 0 } as Record<TabletSection, 0 | 1>;
+  const targets = { chats: 0, workspace: 0, common: 0, me: 0 } as Record<TabletSection, 0 | 1>;
   for (const section of visited) targets[section] = section === active ? 1 : 0;
   return targets;
 }

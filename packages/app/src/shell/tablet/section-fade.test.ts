@@ -11,17 +11,23 @@ describe("paneFadeTargets", () => {
     expect(paneFadeTargets(["chats", "workspace"], "workspace")).toEqual({
       chats: 0,
       workspace: 1,
+      common: 0,
       me: 0,
     });
   });
 
   it("keeps unvisited sections dark", () => {
-    expect(paneFadeTargets(["chats"], "chats")).toEqual({ chats: 1, workspace: 0, me: 0 });
-    expect(paneFadeTargets([], "me")).toEqual({ chats: 0, workspace: 0, me: 0 });
+    expect(paneFadeTargets(["chats"], "chats")).toEqual({
+      chats: 1,
+      workspace: 0,
+      common: 0,
+      me: 0,
+    });
+    expect(paneFadeTargets([], "me")).toEqual({ chats: 0, workspace: 0, common: 0, me: 0 });
   });
 
   it("stays a pure 0/1 table across every section pair", () => {
-    const sections = ["chats", "workspace", "me"] as const;
+    const sections = ["chats", "workspace", "common", "me"] as const;
     for (const active of sections) {
       const targets = paneFadeTargets(sections, active);
       const lit = sections.filter((s) => targets[s] === 1);

@@ -13,6 +13,7 @@ import { shellLastFocusedTab } from "./_layout";
 const TAB_HREF: Record<ShellTab, Href> = {
   chats: SHELL.chats as Href,
   workspace: SHELL.workspace as Href,
+  common: SHELL.common as Href,
   me: SHELL.me as Href,
 };
 

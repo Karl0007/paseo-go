@@ -176,7 +176,7 @@ describe("KI-9 root-stack migration invariants", () => {
   });
 
   it("leaves the (shell) group with only the tabs + root", () => {
-    expect(Object.keys(SHELL).sort()).toEqual(["chats", "me", "root", "workspace"]);
+    expect(Object.keys(SHELL).sort()).toEqual(["chats", "common", "me", "root", "workspace"]);
   });
 });
 

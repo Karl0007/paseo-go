@@ -56,7 +56,7 @@ const ThemedModeSwitch = withUnistyles(Switch, (theme) => ({
 type ThemeChoice = "auto" | "light" | "dark";
 
 const THEME_CHOICES: ThemeChoice[] = ["auto", "light", "dark"];
-const DEFAULT_TABS: ShellTab[] = ["chats", "workspace", "me"];
+const DEFAULT_TABS: ShellTab[] = ["chats", "workspace", "common", "me"];
 // Official plugin/zinc preferences are outside the shell's 三选 → no chip lights up.
 const THEME_CHOICE_BY_PREFERENCE: Partial<Record<ThemePreference, ThemeChoice>> = {
   auto: "auto",
@@ -584,6 +584,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   chipGroup: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
     gap: theme.spacing[2],
   },
   chip: {

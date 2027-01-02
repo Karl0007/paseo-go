@@ -14,7 +14,7 @@ function rootState(tabIndex: number): NavStateLike {
         name: "(shell)",
         state: {
           index: tabIndex,
-          routes: [{ name: "chats" }, { name: "workspace" }, { name: "me" }],
+          routes: [{ name: "chats" }, { name: "workspace" }, { name: "common" }, { name: "me" }],
         },
       },
     ],
@@ -25,7 +25,8 @@ describe("focusedShellTab", () => {
   it("reads the nested tab name through the (shell) group", () => {
     expect(focusedShellTab(rootState(0))).toBe("chats");
     expect(focusedShellTab(rootState(1))).toBe("workspace");
-    expect(focusedShellTab(rootState(2))).toBe("me");
+    expect(focusedShellTab(rootState(2))).toBe("common");
+    expect(focusedShellTab(rootState(3))).toBe("me");
   });
 
   it("returns null while a hidden push owns the root stack (not a tab)", () => {

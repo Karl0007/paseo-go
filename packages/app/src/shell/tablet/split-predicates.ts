@@ -4,8 +4,8 @@
 // React-free and unit-tested per §6 R-1 (no version-counter recomputes).
 import { FILES_ROUTE_SEGMENT, OFFICIAL, SHELL_TAB } from "@/shell/routes";
 
-/** The three shell destinations the wide-screen nav rail carries (§3.2-1). */
-export type TabletSection = "chats" | "workspace" | "me";
+/** The four shell destinations the wide-screen nav rail carries (§3.2-1). */
+export type TabletSection = "chats" | "workspace" | "common" | "me";
 
 // Onboarding/pairing are not the IM surface — they stay full-window (§3.2).
 // Route names come from the single source (R2-12), never re-spelled here.
@@ -44,6 +44,7 @@ export function shouldActivateTabletSplit(activation: TabletSplitActivation): bo
 export function tabletSectionForPathname(pathname: string): TabletSection | null {
   const path = pathname.split("?")[0].split("#")[0];
   if (path === `/${SHELL_TAB.chats}`) return "chats";
+  if (path === `/${SHELL_TAB.common}`) return "common";
   if (path === `/${SHELL_TAB.me}`) return "me";
   if (path === `/${SHELL_TAB.workspace}`) return "workspace";
   if (path === `/${FILES_ROUTE_SEGMENT}` || path.startsWith(`/${FILES_ROUTE_SEGMENT}/`))

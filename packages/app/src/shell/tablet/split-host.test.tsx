@@ -90,6 +90,9 @@ vi.mock("@/shell/components/workspace-screen-body", () => ({
     <Text testID="body-workspace">{selectedAgentKey ?? "none"}</Text>
   ),
 }));
+vi.mock("@/shell/components/common-screen-body", () => ({
+  CommonScreenBody: () => <Text testID="body-common">common</Text>,
+}));
 vi.mock("@/shell/components/me-screen-body", () => ({
   MeScreenBody: () => <Text testID="body-me">me</Text>,
 }));
@@ -236,9 +239,10 @@ describe("ShellTabletSplitHost", () => {
   it("renders rail + the active section body + children when active", () => {
     renderHost();
     expect(screen.getByTestId("shell-tablet-split")).not.toBeNull();
-    // Rail: the three destinations, `tabs.*` copy (t is identity under the mock).
+    // Rail: the four destinations, `tabs.*` copy (t is identity under the mock).
     expect(screen.getByTestId("shell-tablet-rail-chats")).not.toBeNull();
     expect(screen.getByTestId("shell-tablet-rail-workspace")).not.toBeNull();
+    expect(screen.getByTestId("shell-tablet-rail-common")).not.toBeNull();
     expect(screen.getByTestId("shell-tablet-rail-me")).not.toBeNull();
     // List column: the chats body is mounted (first visit), the others never were.
     const column = screen.getByTestId("shell-tablet-list-column");

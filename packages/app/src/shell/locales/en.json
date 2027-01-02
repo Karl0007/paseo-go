@@ -2,6 +2,7 @@
   "tabs": {
     "chats": "Chats",
     "workspace": "Workspace",
+    "common": "Shortcuts",
     "me": "Me"
   },
   "search": {
@@ -339,7 +340,7 @@
     "tailscaleConnecting": "Connecting to Tailnet…",
     "tailscaleOff": "Off · enable userspace Tailscale to coexist with phone VPN",
     "shellMode": "Shell mode",
-    "shellModeHint": "Opens the Paseo Go tabs instead of the official home. Switches immediately, and can also be toggled back in Official Settings. Env default: {{env}}.",
+    "shellModeHint": "Opens the four Paseo Go tabs instead of the official home. Switches immediately, and can also be toggled back in Official Settings. Env default: {{env}}.",
     "theme": "Theme",
     "themeHint": "Writes the official appearance setting; applies immediately.",
     "themeAuto": "System",
@@ -388,8 +389,77 @@
     "detailPlaceholder": {
       "chats": "Select a chat to view it here",
       "workspace": "Select a project or chat to view it here",
+      "common": "Select a tailnet web page, shortcut, or favorite file to view it here",
       "me": "Select a settings entry to view it here"
     }
+  },
+  "common": {
+    "title": "Shortcuts",
+    "quickUrlPlaceholder": "Open tailnet URL, e.g. 100.x.y.z:3000 or *.ts.net",
+    "quickUrlOpen": "Open",
+    "tsnetReady": "Built-in Tailscale connected · {{ip}}",
+    "tsnetOff": "Built-in Tailscale off · tap to configure (coexists with VPN)",
+    "webSection": "Tailnet Web & Consoles",
+    "addWeb": "Add site",
+    "webEmpty": "No saved sites yet — tap Add site above, or open any URL directly in the bar.",
+    "commandsSection": "Quick commands",
+    "commandsEmpty": "No quick commands yet — tap New quick command above to create a one-tap prompt.",
+    "favoritesSection": "Favorite files",
+    "favoritesEmpty": "No favorite files yet — star any file while browsing in Workspace."
+  },
+  "bookmarks": {
+    "newTitle": "Add Tailnet site",
+    "editTitle": "Edit Tailnet site",
+    "titleField": "Name (optional)",
+    "titlePlaceholder": "e.g. Proxmox Console / Grafana",
+    "urlField": "URL",
+    "urlPlaceholder": "http://100.x.y.z:3000 or https://host.tailxxx.ts.net",
+    "noteField": "Note (optional)",
+    "notePlaceholder": "e.g. Home server dashboard",
+    "desktopModeField": "Open in desktop mode",
+    "desktopModeHint": "Uses a desktop browser user-agent for admin consoles like Proxmox or Grafana.",
+    "pinnedField": "Pin to top",
+    "pinnedHint": "Keep this site at the top of your Tailnet sites list.",
+    "save": "Save",
+    "menu": {
+      "open": "Open site",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "edit": "Edit",
+      "delete": "Delete",
+      "deleteConfirmTitle": "Delete bookmark?",
+      "deleteConfirmMessage": "Delete “{{title}}”? This cannot be undone.",
+      "deleteConfirm": "Delete",
+      "deleteCancel": "Cancel"
+    },
+    "toast": {
+      "saved": "Saved to Shortcuts",
+      "updated": "Bookmark updated",
+      "deleted": "Deleted “{{title}}”"
+    },
+    "errors": {
+      "invalidUrl": "Enter a valid http:// or https:// URL"
+    }
+  },
+  "browser": {
+    "titleFallback": "Intranet browser",
+    "urlPlaceholder": "Enter URL (100.x.y.z / *.ts.net)",
+    "go": "Go",
+    "cancel": "Cancel",
+    "desktopOn": "Switched to desktop view",
+    "desktopOff": "Switched to mobile view",
+    "sslTailnetTitle": "Trust this Tailnet self-signed certificate?",
+    "sslTailnetMessage": "Host: {{host}}\nFingerprint (SHA-256):\n{{fingerprint}}\n\nRemembered for this Tailnet host only; you will be prompted again if the certificate changes.",
+    "sslTrust": "Trust & continue",
+    "sslCancel": "Cancel",
+    "sslPublicBlocked": "Blocked invalid HTTPS certificate for public host ({{host}})",
+    "loadError": "Failed to load page: {{description}}",
+    "downloadHint": "Opening download externally: {{filename}}",
+    "unsupportedTitle": "Built-in Tailnet browser is unavailable on this platform",
+    "unsupportedHint": "Embedded Tailnet WebView proxy routing is currently available in the Android build. You can still open this URL in your system browser.",
+    "openExternal": "Open in browser",
+    "tsnetNotReadyHint": "Built-in Tailscale is not connected. Tailnet addresses may fail unless system Tailscale is running.",
+    "configureTailscale": "Configure Tailscale"
   },
   "tailscale": {
     "title": "Built-in Tailscale",

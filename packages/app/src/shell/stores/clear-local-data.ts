@@ -12,6 +12,7 @@ import { usePaseoGoReadStateStore } from "@/shell/stores/readState";
 import { usePaseoGoSettingsStore } from "@/shell/stores/settings";
 import { usePaseoGoStickyPreviewStore } from "@/shell/stores/stickyPreview";
 import { usePaseoGoUpdateNoticeStore } from "@/shell/stores/updateNotice";
+import { usePaseoGoWebBookmarksStore } from "@/shell/stores/web-bookmarks";
 
 export const PASEO_GO_STORAGE_PREFIX = "paseoGo.";
 
@@ -48,6 +49,7 @@ export function resetShellStores(): void {
   usePaseoGoReadStateStore.setState({ lastReadAt: {} });
   usePaseoGoFavoritesStore.setState({ items: [] });
   usePaseoGoCommandsStore.setState({ items: [] });
+  usePaseoGoWebBookmarksStore.setState({ items: [] });
   usePaseoGoStickyPreviewStore.setState({ previews: {} });
   usePaseoGoSettingsStore.setState({
     shellMode: false,

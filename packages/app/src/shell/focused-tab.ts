@@ -13,7 +13,10 @@ export interface NavStateLike {
 export function focusedShellTab(state: NavStateLike | undefined): ShellTab | null {
   const focused = state?.routes[state.index];
   const name = focused?.state?.routes[focused.state.index]?.name;
-  return name === SHELL_TAB.chats || name === SHELL_TAB.workspace || name === SHELL_TAB.me
+  return name === SHELL_TAB.chats ||
+    name === SHELL_TAB.workspace ||
+    name === SHELL_TAB.common ||
+    name === SHELL_TAB.me
     ? name
     : null;
 }

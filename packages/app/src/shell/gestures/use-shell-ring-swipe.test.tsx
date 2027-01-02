@@ -79,7 +79,7 @@ import {
   consumeRingTransitionForSection,
   setShellFrontmostSection,
 } from "@/shell/gestures/ring-transition";
-import { RING_SLOT_ME, RING_SLOT_WORKSPACE } from "@/shell/gestures/tab-ring";
+import { RING_SLOT_COMMON, RING_SLOT_WORKSPACE } from "@/shell/gestures/tab-ring";
 import { useShellRingSwipe } from "@/shell/gestures/use-shell-ring-swipe";
 
 /** 面板列宽（dp）：onLayout 实测值，决定 1/4 列宽的提交阈值与出场墙。 */
@@ -146,7 +146,7 @@ function commitWorkspaceSwipe(): CommittedSwipe {
 
 beforeEach(() => {
   rig.timings.length = 0;
-  for (const section of ["chats", "workspace", "me"] as const) {
+  for (const section of ["chats", "workspace", "common", "me"] as const) {
     consumeRingTransitionForSection(section);
   }
   setShellFrontmostSection("workspace");
@@ -160,7 +160,7 @@ describe("useShellRingSwipe land 前复核出发条件（REVIEW-B8-03）", () =>
     act(() => swipe.exit?.cb?.(true));
 
     expect(swipe.onSwitchSlot, "frontmost 已离开本 section，仍提交了换页").not.toHaveBeenCalled();
-    expect(consumeRingTransitionForSection("me"), "仍给目标格挂了进场").toBeNull();
+    expect(consumeRingTransitionForSection("common"), "仍给目标格挂了进场").toBeNull();
     expect(swipe.translateX()).toBe(0);
   });
 
@@ -177,10 +177,10 @@ describe("useShellRingSwipe land 前复核出发条件（REVIEW-B8-03）", () =>
     const swipe = commitWorkspaceSwipe();
     act(() => swipe.exit?.cb?.(true));
 
-    expect(swipe.onSwitchSlot).toHaveBeenCalledWith(RING_SLOT_ME);
-    // 跨 tab 提交把进场方向交给了目标格（工作区 → 我的）。
-    expect(consumeRingTransitionForSection("me")).toMatchObject({
-      target: RING_SLOT_ME,
+    expect(swipe.onSwitchSlot).toHaveBeenCalledWith(RING_SLOT_COMMON);
+    // 跨 tab 提交把进场方向交给了目标格（工作区 → 常用）。
+    expect(consumeRingTransitionForSection("common")).toMatchObject({
+      target: RING_SLOT_COMMON,
       direction: "forward",
     });
     expect(swipe.translateX()).toBe(-WIDTH_DP);

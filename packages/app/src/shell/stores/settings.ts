@@ -8,11 +8,11 @@ import { z } from "zod";
 import { SHELL_MODE_ENV_DEFAULT } from "@/shell/config";
 import { createValidatedPersistStorage } from "@/storage/validated-persist-storage";
 
-export type ShellTab = "chats" | "workspace" | "me";
+export type ShellTab = "chats" | "workspace" | "common" | "me";
 
 const PaseoGoSettingsPersistedSchema = z.strictObject({
   shellMode: z.boolean().nullable(),
-  defaultTab: z.enum(["chats", "workspace", "me"]),
+  defaultTab: z.enum(["chats", "workspace", "common", "me"]),
   // C11: default-on, and `.default` keeps pre-C11 payloads (no key) valid — the
   // validated storage would otherwise discard the whole envelope.
   notifications: z.boolean().default(true),

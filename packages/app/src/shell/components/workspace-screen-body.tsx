@@ -36,8 +36,6 @@ import FolderTree from "lucide-react-native/icons/folder-tree";
 import Plus from "lucide-react-native/icons/plus";
 import Search from "lucide-react-native/icons/search";
 import SearchX from "lucide-react-native/icons/search-x";
-import Star from "lucide-react-native/icons/star";
-import Zap from "lucide-react-native/icons/zap";
 import { SidebarAgentListSkeleton } from "@/components/sidebar-agent-list-skeleton";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
@@ -47,18 +45,10 @@ import { useProjects } from "@/hooks/use-projects";
 import { getHostRuntimeStore, useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
-import {
-  OFFICIAL,
-  SHELL_TAB,
-  shellCommandEditHref,
-  shellFilesHref,
-  shellPreviewHref,
-} from "@/shell/routes";
+import { OFFICIAL, SHELL_TAB, shellFilesHref, shellPreviewHref } from "@/shell/routes";
 import { useShellHostStatuses } from "@/shell/runtime/use-shell-host-statuses";
 import { WorkspaceHostHeader } from "@/shell/components/workspace-host-header";
 import { WorkspaceProjectRow } from "@/shell/components/workspace-project-row";
-import { WorkspaceFavoriteRow } from "@/shell/components/workspace-favorite-row";
-import { WorkspaceCommandRow } from "@/shell/components/workspace-command-row";
 import { createChatOpener } from "@/shell/chats/open-agent";
 import { chatLastEventAtFromAgent } from "@/shell/chats/derive";
 import { shellNavigateToAgent } from "@/shell/chats/shell-navigate-to-agent";
@@ -69,13 +59,6 @@ import { usePaseoGoArchiveStore } from "@/shell/stores/archive";
 import { useShellAgentActions } from "@/shell/shellAgentActions";
 import { archiveWorkspacesOptimistically } from "@/workspace/workspace-archive";
 import { archiveWorktreeRowWithRiskGate } from "@/shell/workspace/archive-gate";
-import {
-  CommandWorkspacePickerSheet,
-  type CommandWorkspaceOption,
-} from "@/shell/components/command-workspace-picker";
-import { usePaseoGoFavoritesStore, type ShellFavoriteFile } from "@/shell/stores/favorites";
-import { usePaseoGoCommandsStore, type ShellCommand } from "@/shell/stores/commands";
-import { useShellCommandRunner } from "@/shell/commands/use-shell-command-runner";
 import { SearchModeBar } from "@/shell/components/search/search-mode-bar";
 import { ShellTabHeader } from "@/shell/components/shell-tab-header";
 import { FileSearchRow } from "@/shell/components/search/file-search-row";
@@ -109,24 +92,6 @@ import type { ShellScreenBodyProps } from "./shell-screen-body-props";
 const REFRESH_SETTLE_MS = 700;
 
 type TreeItem =
-  | { type: "favorites-header"; key: string }
-  | { type: "favorites-empty"; key: string }
-  | { type: "new-command"; key: string }
-  | {
-      type: "favorite";
-      key: string;
-      favorite: ShellFavoriteFile;
-      hostLabel: string;
-      dimmed: boolean;
-    }
-  | {
-      type: "command";
-      key: string;
-      command: ShellCommand;
-      hostLabel: string;
-      dimmed: boolean;
-      running: boolean;
-    }
   | { type: "host"; key: string; section: ShellHostSection<AggregatedAgent> }
   | { type: "host-empty"; key: string; label: string }
   | {
@@ -150,18 +115,6 @@ type TreeItem =
       session: WorkspaceTreeSession<AggregatedAgent>;
       dimmed: boolean;
     };
-
-// 收藏夹区 empty state — until the first 收藏 lands (files screen chip / preview
-// star), the card teaches the gesture that fills the section below.
-function FavoritesPlaceholder() {
-  const { t } = useTranslation(SHELL_I18N_NAMESPACE);
-  return (
-    <View style={styles.favoritesEmpty} testID="shell-workspace-favorites-empty">
-      <Star size={16} color={styles.favoritesEmptyIcon.color} />
-      <Text style={styles.favoritesEmptyText}>{t("workspace.favoritesEmpty")}</Text>
-    </View>
-  );
-}
 
 // 空态 (DESIGN §5): no host at all → guide into the official connect flow.
 function WorkspaceEmptyState({ onConnectHost }: { onConnectHost: () => void }) {
@@ -378,44 +331,8 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
   );
   const searching = searchActive && normalizeSearchQuery(query).length > 0;
 
-  const favorites = usePaseoGoFavoritesStore((state) => state.items);
-  const commands = usePaseoGoCommandsStore((state) => state.items);
-  const { runningId, pickerCommand, requestRun, selectWorkspace, closePicker, remove } =
-    useShellCommandRunner();
   const items = useMemo<TreeItem[]>(() => {
-    const out: TreeItem[] = [
-      { type: "favorites-header", key: "favorites-header" },
-      { type: "new-command", key: "new-command" },
-    ];
-    if (favorites.length === 0 && commands.length === 0) {
-      out.push({ type: "favorites-empty", key: "favorites-empty" });
-    }
-    // 混排 (DESIGN §5): 文件与 ⚡ 快捷指令按各自的加入时间倒序穿插在同一收藏夹区。
-    const entries: { at: number; item: TreeItem }[] = [
-      ...favorites.map((favorite) => ({
-        at: favorite.addedAt,
-        item: {
-          type: "favorite" as const,
-          key: `favorite:${favorite.hostId}:${favorite.path}`,
-          favorite,
-          hostLabel: hostsById.get(favorite.hostId)?.label ?? favorite.hostId,
-          dimmed: (statuses.get(favorite.hostId) ?? "connecting") !== "online",
-        },
-      })),
-      ...commands.map((command) => ({
-        at: command.createdAt,
-        item: {
-          type: "command" as const,
-          key: `command:${command.id}`,
-          command,
-          hostLabel: hostsById.get(command.hostId)?.label ?? command.hostId,
-          dimmed: (statuses.get(command.hostId) ?? "connecting") !== "online",
-          running: runningId === command.id,
-        },
-      })),
-    ];
-    entries.sort((left, right) => right.at - left.at);
-    for (const entry of entries) out.push(entry.item);
+    const out: TreeItem[] = [];
     for (const section of sections) {
       out.push({ type: "host", key: `host:${section.serverId}`, section });
       if (section.projects.length === 0) {
@@ -463,17 +380,7 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
       }
     }
     return out;
-  }, [
-    sections,
-    expandedProjects,
-    expandedWorktrees,
-    t,
-    favorites,
-    commands,
-    runningId,
-    hostsById,
-    statuses,
-  ]);
+  }, [sections, expandedProjects, expandedWorktrees, t]);
 
   const [refreshing, setRefreshing] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -616,76 +523,9 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
     },
     [toast, t, refetch],
   );
-  const handleNewCommand = useCallback(() => router.push(shellCommandEditHref() as Href), []);
-  const handleEditCommand = useCallback(
-    (command: ShellCommand) => router.push(shellCommandEditHref(command.id) as Href),
-    [],
-  );
-  const handleRemoveCommand = useCallback(
-    (command: ShellCommand) => void remove(command),
-    [remove],
-  );
-
-  // 项目选择 sheet (workspaceId 缺省): the host's own sections rows, same labels and
-  // order the tree below shows — one derivation, no second workspace list.
-  const pickerOptions = useMemo<CommandWorkspaceOption[]>(() => {
-    if (!pickerCommand) return [];
-    const section = sections.find((entry) => entry.serverId === pickerCommand.hostId);
-    if (!section) return [];
-    const options: CommandWorkspaceOption[] = [];
-    for (const projectRow of section.projects) {
-      for (const worktree of projectRow.worktrees) {
-        options.push({
-          workspaceId: worktree.workspaceId,
-          name: worktree.name,
-          projectName: projectRow.name,
-        });
-      }
-    }
-    return options;
-  }, [sections, pickerCommand]);
-
   const renderItem = useCallback(
     ({ item }: { item: TreeItem }) => {
       switch (item.type) {
-        case "favorites-header":
-          return (
-            <View style={styles.sectionHeader} testID="shell-workspace-favorites-header">
-              <Star size={12} color={styles.sectionHeaderText.color} />
-              <Text style={styles.sectionHeaderText}>{t("workspace.favoritesTitle")}</Text>
-            </View>
-          );
-        case "favorites-empty":
-          return <FavoritesPlaceholder />;
-        case "favorite":
-          return (
-            <WorkspaceFavoriteRow
-              favorite={item.favorite}
-              hostLabel={item.hostLabel}
-              dimmed={item.dimmed}
-            />
-          );
-        case "new-command":
-          return (
-            <ActionRow
-              Icon={Zap}
-              label={t("workspace.newCommand")}
-              onPress={handleNewCommand}
-              testID="shell-workspace-new-command"
-            />
-          );
-        case "command":
-          return (
-            <WorkspaceCommandRow
-              command={item.command}
-              hostLabel={item.hostLabel}
-              dimmed={item.dimmed}
-              running={item.running}
-              onRun={requestRun}
-              onEdit={handleEditCommand}
-              onRemove={handleRemoveCommand}
-            />
-          );
         case "host":
           return (
             <WorkspaceHostHeader
@@ -745,10 +585,6 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
       handleOpenSession,
       handleArchiveWorktree,
       actions,
-      handleNewCommand,
-      handleEditCommand,
-      handleRemoveCommand,
-      requestRun,
       selectedAgentKey,
       t,
     ],
@@ -935,12 +771,6 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
           {body}
         </Animated.View>
       </GestureDetector>
-      <CommandWorkspacePickerSheet
-        open={pickerCommand !== null}
-        options={pickerOptions}
-        onSelect={selectWorkspace}
-        onClose={closePicker}
-      />
     </View>
   );
 }
@@ -977,39 +807,6 @@ const styles = StyleSheet.create((theme) => ({
   },
   listContent: {
     paddingBottom: theme.spacing[8],
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[1],
-    paddingTop: theme.spacing[4],
-    paddingBottom: theme.spacing[1],
-    paddingHorizontal: theme.spacing[4],
-  },
-  sectionHeaderText: {
-    fontSize: theme.fontSize.sm,
-    fontWeight: theme.fontWeight.semibold,
-    color: theme.colors.foregroundMuted,
-    textTransform: "uppercase",
-  },
-  favoritesEmpty: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: theme.spacing[2],
-    marginHorizontal: theme.spacing[4],
-    padding: theme.spacing[3],
-    borderRadius: theme.borderRadius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderStyle: "dashed",
-    borderColor: theme.colors.border,
-  },
-  favoritesEmptyIcon: {
-    color: theme.colors.foregroundMuted,
-  },
-  favoritesEmptyText: {
-    flex: 1,
-    fontSize: theme.fontSize.sm,
-    color: theme.colors.foregroundExtraMuted,
   },
   hostEmpty: {
     paddingHorizontal: theme.spacing[4],

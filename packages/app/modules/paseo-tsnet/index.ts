@@ -73,6 +73,7 @@ interface PaseoTsnetNativeModule {
   getPeers(): Promise<string>;
   testDial(hostPort: string, timeoutMs?: number): Promise<string>;
   setWebViewProxyEnabled(enabled: boolean): Promise<boolean>;
+  clearTrustedCerts(): Promise<boolean>;
   addListener(
     event: "onStatusChange",
     handler: (payload: { statusJson?: string }) => void,
@@ -177,6 +178,25 @@ export async function setTsnetWebViewProxyEnabled(enabled: boolean): Promise<boo
   }
   return nativeModule.setWebViewProxyEnabled(enabled);
 }
+
+export async function clearTsnetTrustedCerts(): Promise<void> {
+  if (!nativeModule || typeof nativeModule.clearTrustedCerts !== "function") {
+    return;
+  }
+  await nativeModule.clearTrustedCerts();
+}
+
+export {
+  isTsnetWebViewAvailable,
+  TsnetWebView,
+  type TsnetWebViewDownloadEvent,
+  type TsnetWebViewErrorEvent,
+  type TsnetWebViewHandle,
+  type TsnetWebViewNavEvent,
+  type TsnetWebViewProgressEvent,
+  type TsnetWebViewProps,
+  type TsnetWebViewSslErrorEvent,
+} from "./TsnetWebView";
 
 export function subscribeTsnetStatus(listener: (status: TsnetStatus) => void): () => void {
   if (!nativeModule || typeof nativeModule.addListener !== "function") {

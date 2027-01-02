@@ -4,6 +4,7 @@
 import { ShellSessionHeaderOverlay } from "@/shell/components/shell-session-header";
 import { Tabs, useNavigation } from "expo-router";
 import FolderTree from "lucide-react-native/icons/folder-tree";
+import LayoutGrid from "lucide-react-native/icons/layout-grid";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import User from "lucide-react-native/icons/user";
 import { useEffect, useMemo } from "react";
@@ -37,11 +38,12 @@ export function shellLastFocusedTab(): ShellTab | null {
 interface ShellTabTitles {
   chats: string;
   workspace: string;
+  common: string;
   me: string;
 }
 
 interface ShellTabsProps extends ShellTabTitles {
-  initialRouteName: "chats" | "workspace" | "me";
+  initialRouteName: ShellTab;
   activeTint: string;
   inactiveTint: string;
 }
@@ -54,6 +56,10 @@ function WorkspaceTabIcon({ color, size }: { color: ColorValue; size: number }) 
   return <FolderTree size={size} color={color as string} />;
 }
 
+function CommonTabIcon({ color, size }: { color: ColorValue; size: number }) {
+  return <LayoutGrid size={size} color={color as string} />;
+}
+
 function MeTabIcon({ color, size }: { color: ColorValue; size: number }) {
   return <User size={size} color={color as string} />;
 }
@@ -64,6 +70,7 @@ function ShellTabsBase({
   inactiveTint,
   chats,
   workspace,
+  common,
   me,
 }: ShellTabsProps) {
   // C30 (DESIGN-tablet.md §3.2-1): on wide screens the bottom bar is replaced by
@@ -95,10 +102,11 @@ function ShellTabsBase({
     () => ({ title: workspace, tabBarIcon: WorkspaceTabIcon }),
     [workspace],
   );
+  const commonOptions = useMemo(() => ({ title: common, tabBarIcon: CommonTabIcon }), [common]);
   const meOptions = useMemo(() => ({ title: me, tabBarIcon: MeTabIcon }), [me]);
   // KI-9: the former hidden-tab screens (files/commands/edit/import/rename) now
   // live in the (detail) root stack — real pushes with the native slide-in. The
-  // group carries only the three tabs plus the cold-start index below.
+  // group carries only the four tabs plus the cold-start index below.
   const hiddenIndexOptions = useMemo(() => ({ href: null }), []);
 
   return (
@@ -108,6 +116,7 @@ function ShellTabsBase({
       <Tabs.Screen name="index" options={hiddenIndexOptions} />
       <Tabs.Screen name="chats" options={chatsOptions} />
       <Tabs.Screen name="workspace" options={workspaceOptions} />
+      <Tabs.Screen name="common" options={commonOptions} />
       <Tabs.Screen name="me" options={meOptions} />
     </Tabs>
   );
@@ -159,6 +168,7 @@ export default function ShellTabsLayout() {
           initialRouteName={lastFocusedTab ?? defaultTab}
           chats={t("tabs.chats")}
           workspace={t("tabs.workspace")}
+          common={t("tabs.common")}
           me={t("tabs.me")}
         />
       </View>

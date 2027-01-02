@@ -38,8 +38,14 @@ import { usePaseoGoPinsStore } from "@/shell/stores/pins";
 import { usePaseoGoReadStateStore } from "@/shell/stores/readState";
 import { usePaseoGoSettingsStore } from "@/shell/stores/settings";
 import { usePaseoGoUpdateNoticeStore } from "@/shell/stores/updateNotice";
+import { usePaseoGoWebBookmarksStore } from "@/shell/stores/web-bookmarks";
 
-const SHELL_KEYS = ["paseoGo.settings", "paseoGo.favorites", "paseoGo.commands"];
+const SHELL_KEYS = [
+  "paseoGo.settings",
+  "paseoGo.favorites",
+  "paseoGo.commands",
+  "paseoGo.webBookmarks",
+];
 const OFFICIAL_KEYS = ["@paseo:app-settings", "@paseo:settings-migrations", "some-foreign-key"];
 
 beforeEach(async () => {
@@ -80,6 +86,9 @@ describe("resetShellStores", () => {
     usePaseoGoCommandsStore
       .getState()
       .addCommand({ name: "速览", hostId: "srv-A", prompt: "ls" }, 2);
+    usePaseoGoWebBookmarksStore
+      .getState()
+      .addBookmark({ title: "Console", url: "http://100.79.101.62:3000" }, 3);
     usePaseoGoPinsStore.getState().togglePin("srv-A:agent-1");
     usePaseoGoPinsStore.getState().setAlias("srv-A:agent-1", "旧对话");
     usePaseoGoArchiveStore.getState().archive("srv-A:agent-2");
@@ -93,6 +102,7 @@ describe("resetShellStores", () => {
     const state = usePaseoGoSettingsStore.getState();
     expect(usePaseoGoFavoritesStore.getState().items).toEqual([]);
     expect(usePaseoGoCommandsStore.getState().items).toEqual([]);
+    expect(usePaseoGoWebBookmarksStore.getState().items).toEqual([]);
     expect(usePaseoGoPinsStore.getState().pinnedIds).toEqual([]);
     expect(usePaseoGoPinsStore.getState().aliases).toEqual({});
     expect(usePaseoGoArchiveStore.getState().archivedIds).toEqual([]);

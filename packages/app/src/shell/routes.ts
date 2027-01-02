@@ -38,12 +38,18 @@ export const IMPORT_ROUTE_NAME = "import";
 // Tab screen names for in-navigator jumps (navigation.navigate never pops the root
 // stack, unlike a path navigate). Also the source for the tab pathnames below and
 // the rail's section keys.
-export const SHELL_TAB = { chats: "chats", workspace: "workspace", me: "me" } as const;
+export const SHELL_TAB = {
+  chats: "chats",
+  workspace: "workspace",
+  common: "common",
+  me: "me",
+} as const;
 
 export const SHELL = {
   root: `/${SHELL_ROOT_ROUTE}`,
   chats: `/${SHELL_ROOT_ROUTE}/${SHELL_TAB.chats}`,
   workspace: `/${SHELL_ROOT_ROUTE}/${SHELL_TAB.workspace}`,
+  common: `/${SHELL_ROOT_ROUTE}/${SHELL_TAB.common}`,
   me: `/${SHELL_ROOT_ROUTE}/${SHELL_TAB.me}`,
 } as const;
 
@@ -56,8 +62,12 @@ export const DETAIL = {
   files: `/${DETAIL_ROOT_ROUTE}/${FILES_ROUTE_SEGMENT}/[serverId]/[workspaceId]`,
   // C10 导入屏: ＋菜单 push 进入。
   import: `/${DETAIL_ROOT_ROUTE}/import`,
-  // C7 快捷指令表单屏: 工作区 ＋新建/编辑 push 进入。
+  // C7 快捷指令表单屏: 常用 ＋新建/编辑 push 进入。
   commandsEdit: `/${DETAIL_ROOT_ROUTE}/commands/edit`,
+  // 内网网页书签表单屏: 常用 ＋添加网页 / 浏览器顶栏收藏 push 进入。
+  bookmarkEdit: `/${DETAIL_ROOT_ROUTE}/bookmarks/edit`,
+  // 内置 Tailnet WebView 浏览器（单页全屏 + 顶栏）: 从常用或任意书签 push 进入。
+  browser: `/${DETAIL_ROOT_ROUTE}/browser`,
   // C33 重命名屏: 行长按菜单与胶囊 ⋯ 的 rename 项 push 进入（菜单本体因此去掉了
   // 输入子页、转回 popover，DESIGN §14.3/§14.4）。
   rename: `/${DETAIL_ROOT_ROUTE}/rename`,
@@ -98,6 +108,46 @@ export function shellFilesHref(serverId: string, workspaceId: string, tab?: File
 // through the object form so expo-router owns the encoding, like the preview params.
 export function shellCommandEditHref(id?: string): Href {
   return (id ? { pathname: DETAIL.commandsEdit, params: { id } } : DETAIL.commandsEdit) as Href;
+}
+
+export interface ShellBrowserParams {
+  url: string;
+  title?: string;
+  desktopMode?: boolean;
+  bookmarkId?: string;
+}
+
+export function shellBrowserHref(params: ShellBrowserParams): Href {
+  return {
+    pathname: DETAIL.browser,
+    params: {
+      url: params.url,
+      ...(params.title ? { title: params.title } : {}),
+      ...(params.desktopMode ? { desktopMode: "1" } : {}),
+      ...(params.bookmarkId ? { bookmarkId: params.bookmarkId } : {}),
+    },
+  } as Href;
+}
+
+export interface ShellBookmarkEditParams {
+  id?: string;
+  url?: string;
+  title?: string;
+  desktopMode?: boolean;
+}
+
+export function shellBookmarkEditHref(params?: ShellBookmarkEditParams): Href {
+  if (!params) return DETAIL.bookmarkEdit as Href;
+  const query: Record<string, string> = {};
+  if (params.id) query.id = params.id;
+  if (params.url) query.url = params.url;
+  if (params.title) query.title = params.title;
+  if (params.desktopMode) query.desktopMode = "1";
+  return (
+    Object.keys(query).length > 0
+      ? { pathname: DETAIL.bookmarkEdit, params: query }
+      : DETAIL.bookmarkEdit
+  ) as Href;
 }
 
 // C33 重命名屏: the target rides the object params (serverId/agentId can carry `/`

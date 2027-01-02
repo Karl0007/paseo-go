@@ -23,6 +23,7 @@ import {
   RING_COMMIT_WIDTH_FRACTION,
   RING_SLOT_CHATS_ARCHIVED,
   RING_SLOT_CHATS_ACTIVE,
+  RING_SLOT_COMMON,
   RING_SLOT_COUNT,
   RING_SLOT_ME,
   RING_SLOT_WORKSPACE,
@@ -35,66 +36,70 @@ const WIDTH = 300;
 const QUARTER = WIDTH * RING_COMMIT_WIDTH_FRACTION;
 
 describe("ring slot mapping", () => {
-  it("lays the four slots out in the ruling's reading order", () => {
+  it("lays the five slots out in the ruling's reading order", () => {
     expect(RING_SLOT_CHATS_ACTIVE).toBe(0);
     expect(RING_SLOT_CHATS_ARCHIVED).toBe(1);
     expect(RING_SLOT_WORKSPACE).toBe(2);
-    expect(RING_SLOT_ME).toBe(3);
-    expect(RING_SLOT_COUNT).toBe(4);
+    expect(RING_SLOT_COMMON).toBe(3);
+    expect(RING_SLOT_ME).toBe(4);
+    expect(RING_SLOT_COUNT).toBe(5);
   });
 
   it("projects (tab, filter) onto the slot and back onto the section", () => {
     expect(ringSlotForView("chats", false)).toBe(RING_SLOT_CHATS_ACTIVE);
     expect(ringSlotForView("chats", true)).toBe(RING_SLOT_CHATS_ARCHIVED);
     expect(ringSlotForView("workspace", true)).toBe(RING_SLOT_WORKSPACE);
+    expect(ringSlotForView("common", false)).toBe(RING_SLOT_COMMON);
     expect(ringSlotForView("me", false)).toBe(RING_SLOT_ME);
     expect(ringSectionForSlot(0)).toBe("chats");
     expect(ringSectionForSlot(1)).toBe("chats");
     expect(ringSectionForSlot(2)).toBe("workspace");
-    expect(ringSectionForSlot(3)).toBe("me");
+    expect(ringSectionForSlot(3)).toBe("common");
+    expect(ringSectionForSlot(4)).toBe("me");
   });
 
   it("names the official tab paths for the cross-tab landing (rail 同串)", () => {
     expect(ringTabPathForSlot(0)).toBe(SHELL.chats);
     expect(ringTabPathForSlot(1)).toBe(SHELL.chats);
     expect(ringTabPathForSlot(2)).toBe(SHELL.workspace);
-    expect(ringTabPathForSlot(3)).toBe(SHELL.me);
+    expect(ringTabPathForSlot(3)).toBe(SHELL.common);
+    expect(ringTabPathForSlot(4)).toBe(SHELL.me);
   });
 });
 
 describe("ring wrap arithmetic (F26 双向循环)", () => {
-  it("advances four steps back to the start: 进行中→已归档→工作区→我的→进行中", () => {
+  it("advances five steps back to the start: 进行中→已归档→工作区→常用→我的→进行中", () => {
     let slot: RingSlot = RING_SLOT_CHATS_ACTIVE;
     const seen: RingSlot[] = [slot];
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       slot = advanceRingSlot(slot);
       seen.push(slot);
     }
-    expect(seen).toEqual([0, 1, 2, 3, 0]);
+    expect(seen).toEqual([0, 1, 2, 3, 4, 0]);
   });
 
-  it("retreats four steps back to the start: 进行中→我的→工作区→已归档→进行中", () => {
+  it("retreats five steps back to the start: 进行中→我的→常用→工作区→已归档→进行中", () => {
     let slot: RingSlot = RING_SLOT_CHATS_ACTIVE;
     const seen: RingSlot[] = [slot];
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       slot = retreatRingSlot(slot);
       seen.push(slot);
     }
-    expect(seen).toEqual([0, 3, 2, 1, 0]);
+    expect(seen).toEqual([0, 4, 3, 2, 1, 0]);
   });
 
   it("advances and retreats are inverses at every slot", () => {
-    for (const slot of [0, 1, 2, 3] as const) {
+    for (const slot of [0, 1, 2, 3, 4] as const) {
       expect(retreatRingSlot(advanceRingSlot(slot))).toBe(slot);
       expect(advanceRingSlot(retreatRingSlot(slot))).toBe(slot);
     }
   });
 
   it("routes a direction through the same wrap arithmetic the release uses", () => {
-    expect(ringSlotForDirection(3, "forward")).toBe(0);
-    expect(ringSlotForDirection(0, "back")).toBe(3);
+    expect(ringSlotForDirection(4, "forward")).toBe(0);
+    expect(ringSlotForDirection(0, "back")).toBe(4);
     expect(ringSlotForDirection(1, "forward")).toBe(2);
-    expect(ringSlotForDirection(2, "back")).toBe(1);
+    expect(ringSlotForDirection(3, "back")).toBe(2);
   });
 });
 
@@ -177,7 +182,7 @@ describe("decideRingSwipeRelease", () => {
   it("commits a quarter-width rightward drag backward around the ring", () => {
     expect(
       decideRingSwipeRelease({ translationX: QUARTER, velocityX: 0, slot: 0, widthDp: WIDTH }),
-    ).toEqual({ kind: "switch", direction: "back", target: 3, exitEdge: WIDTH });
+    ).toEqual({ kind: "switch", direction: "back", target: RING_SLOT_ME, exitEdge: WIDTH });
   });
 
   it("wraps the loop commits: 我的 左滑→进行中、进行中 右滑→我的", () => {
@@ -248,7 +253,7 @@ describe("decideRingSwipeRelease", () => {
     const flick = decideRingSwipeRelease({
       translationX: 0,
       velocityX: -V - 1,
-      slot: 3,
+      slot: RING_SLOT_ME,
       widthDp: WIDTH,
     });
     expect(flick.kind === "switch" && flick.target).toBe(0);

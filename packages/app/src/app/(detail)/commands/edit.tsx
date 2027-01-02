@@ -455,7 +455,7 @@ export default function DetailCommandEditScreen() {
 
   // KI-9 返回：真弹栈回来源（工作区 ＋新建/行编辑），深链直达时兑底 replace 回
   // 工作区 tab；保存走同一 handleBack。硬件/手势返回由根栈原生处理。
-  const handleBack = useCallback(() => detailBack(SHELL.workspace), []);
+  const handleBack = useCallback(() => detailBack(SHELL.common), []);
 
   const title = command ? t("commands.editTitle") : t("commands.newTitle");
 

@@ -14,6 +14,7 @@
 import React, { useCallback, useMemo } from "react";
 import { router } from "expo-router";
 import FolderTree from "lucide-react-native/icons/folder-tree";
+import LayoutGrid from "lucide-react-native/icons/layout-grid";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import User from "lucide-react-native/icons/user";
 import { Pressable, Text, View } from "react-native";
@@ -28,7 +29,7 @@ import type { TabletSection } from "./split-predicates";
 
 export interface TabletSectionMeta {
   section: TabletSection;
-  labelKey: "tabs.chats" | "tabs.workspace" | "tabs.me";
+  labelKey: "tabs.chats" | "tabs.workspace" | "tabs.common" | "tabs.me";
   href: (typeof SHELL)[TabletSection];
   Icon: typeof MessageCircle;
 }
@@ -41,6 +42,12 @@ export const TABLET_SECTION_META: Record<TabletSection, TabletSectionMeta> = {
     href: SHELL.workspace,
     Icon: FolderTree,
   },
+  common: {
+    section: "common",
+    labelKey: "tabs.common",
+    href: SHELL.common,
+    Icon: LayoutGrid,
+  },
   me: { section: "me", labelKey: "tabs.me", href: SHELL.me, Icon: User },
 };
 
@@ -48,6 +55,7 @@ export const TABLET_SECTION_META: Record<TabletSection, TabletSectionMeta> = {
 export const TABLET_SECTIONS: readonly TabletSectionMeta[] = [
   TABLET_SECTION_META.chats,
   TABLET_SECTION_META.workspace,
+  TABLET_SECTION_META.common,
   TABLET_SECTION_META.me,
 ];
 
