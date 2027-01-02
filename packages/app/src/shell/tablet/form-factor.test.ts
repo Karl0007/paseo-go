@@ -8,7 +8,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { TABLET_DETAIL_CONTENT_MAX_WIDTH } from "./metrics";
+import {
+  TABLET_DETAIL_CONTENT_MAX_WIDTH,
+  TABLET_DETAIL_MIN_WIDTH,
+  TABLET_LIST_WIDTH,
+  TABLET_RAIL_WIDTH,
+} from "./metrics";
 import {
   isCompactWindowWidth,
   TABLET_LARGE_MIN_WIDTH_DP,
@@ -42,10 +47,13 @@ function unistylesBreakpoint(name: "md" | "lg"): number {
   return value;
 }
 
-describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
-  it("keeps the split floor on the table's md breakpoint", () => {
+describe("Unistyles breakpoint & 3-column geometry gate", () => {
+  it("keeps the split floor at or above both upstream md and the 3-column minimum width", () => {
     expect(unistylesBreakpoint("md")).toBe(600); // guard the regex itself
-    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(unistylesBreakpoint("md"));
+    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBeGreaterThanOrEqual(unistylesBreakpoint("md"));
+    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBeGreaterThanOrEqual(
+      TABLET_RAIL_WIDTH.md + TABLET_LIST_WIDTH.md + TABLET_DETAIL_MIN_WIDTH,
+    );
   });
 
   it("keeps the large floor on the table's lg breakpoint", () => {
@@ -53,12 +61,7 @@ describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
     expect(TABLET_LARGE_MIN_WIDTH_DP).toBe(unistylesBreakpoint("lg"));
   });
 
-  // R2-04 (2a) extended the mirror to the OFFICIAL face: upstream moved
-  // constants/layout.ts onto useIsCompactViewport() (shell-layout/viewport-context.ts),
-  // which subscribes directly to Dimensions/useWindowDimensions at the same 600pt
-  // boundary (isPhoneShell -> width < 600). Pin both that layout.ts delegates there
-  // and that viewport-context.ts keeps the rotation-correct subscription.
-  it("pins the official useIsCompactFormFactor threshold to the same md floor", () => {
+  it("keeps official viewport context subscribed to useWindowDimensions", () => {
     const layoutSrc = readFileSync(
       fileURLToPath(new URL("../../constants/layout.ts", import.meta.url)),
       "utf8",
@@ -69,26 +72,26 @@ describe("Unistyles breakpoint mirror (R2-11 source-pair gate)", () => {
       "utf8",
     );
     expect(viewportSrc).toContain("useWindowDimensions()");
-    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(unistylesBreakpoint("md"));
   });
 });
 
 describe("isCompactWindowWidth (window → compact/split threshold)", () => {
-  it("keeps the §2 matrix boundaries at the current md/lg floors", () => {
-    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(600);
+  it("keeps the 3-column split floor at 720dp and lg floor at 992dp", () => {
+    expect(TABLET_SPLIT_MIN_WIDTH_DP).toBe(720);
     expect(TABLET_LARGE_MIN_WIDTH_DP).toBe(992);
   });
 
   it.each([
-    // Half-split 512dp (xs) stays compact; upstream md now starts at 600.
+    // Phone, half-split (512dp), and MatePad portrait (640dp) stay compact so rotating
+    // back to portrait restores bottom tabs and never overflows the 716dp 3-column floor.
     [512, true],
     [575, true],
     [576, true],
     [599, true],
-    // md starts AT 600 — the split activates on the floor, not above it.
-    [600, false],
-    [640, false],
-    [719, false],
+    [600, true],
+    [640, true],
+    [719, true],
+    // 3-column split activates at 720dp (56 + 260 + 404).
     [720, false],
     [991, false],
     // MatePad landscape 1024dp (lg) and xl windows are wide.

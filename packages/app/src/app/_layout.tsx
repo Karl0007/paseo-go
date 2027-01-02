@@ -172,6 +172,8 @@ import {
 } from "@/utils/desktop-window";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import ShellTabletSplitHost from "@/shell/tablet/split-host";
+import { useTabletColumns } from "@/shell/tablet/form-factor";
+import { useTabletSplit } from "@/shell/tablet/use-tablet-split";
 import { SHELL } from "@/shell/routes";
 import { usePaseoGoShellActive } from "@/shell/stores/settings";
 import { NotificationOpenRouter } from "@/notification-open/react";
@@ -410,9 +412,11 @@ const WINDOW_SIDEBAR_TOGGLE_HORIZONTAL_PADDING = 12;
 
 function AppShellLayoutProvider({
   chromeEnabled,
+  leadingExternalWidth = 0,
   children,
 }: {
   chromeEnabled: boolean;
+  leadingExternalWidth?: number;
   children: ReactNode;
 }) {
   const isCompactLayout = useIsCompactFormFactor();
@@ -464,7 +468,11 @@ function AppShellLayoutProvider({
     ],
   );
 
-  return <ShellLayoutProvider intent={intent}>{children}</ShellLayoutProvider>;
+  return (
+    <ShellLayoutProvider intent={intent} leadingExternalWidth={leadingExternalWidth}>
+      {children}
+    </ShellLayoutProvider>
+  );
 }
 
 function AppContainer({ children, chromeEnabled: chromeEnabledOverride }: AppContainerProps) {
@@ -876,13 +884,24 @@ function AppShell() {
   const hosts = useHosts();
   const storeReady = useStoreReady();
   const isCompactLayout = useIsCompactFormFactor();
+  const shellActive = usePaseoGoShellActive();
+  const tabletSplit = useTabletSplit();
+  const tabletColumns = useTabletColumns();
   const routeHasKnownHost =
     routeServerId !== null && hosts.some((host) => host.serverId === routeServerId);
   const isCompactSettingsRoute = isCompactLayout && hosts.length > 0 && isSettings;
+  // In Paseo Go shell mode, the shell's own tabs / ShellTabletSplitHost replace the official
+  // LeftSidebar chrome; keeping chromeEnabled false prevents a duplicate official sidebar from
+  // docking inside the tablet split's right detail column, and leadingExternalWidth shrinks
+  // CenterSlot's native width pin to match the actual detail column width.
   const shouldShowAppChrome =
-    storeReady && (isAppWide || isCompactSettingsRoute || routeHasKnownHost);
+    !shellActive && storeReady && (isAppWide || isCompactSettingsRoute || routeHasKnownHost);
+  const leadingExternalWidth = tabletSplit.active ? tabletColumns.rail + tabletColumns.list : 0;
   return (
-    <AppShellLayoutProvider chromeEnabled={shouldShowAppChrome}>
+    <AppShellLayoutProvider
+      chromeEnabled={shouldShowAppChrome}
+      leadingExternalWidth={leadingExternalWidth}
+    >
       <MobilePanelsProvider>
         <SettingsRouteEntryBridge />
         <HorizontalScrollProvider>

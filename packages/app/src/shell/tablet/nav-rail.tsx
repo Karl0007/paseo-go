@@ -18,6 +18,7 @@ import LayoutGrid from "lucide-react-native/icons/layout-grid";
 import MessageCircle from "lucide-react-native/icons/message-circle";
 import User from "lucide-react-native/icons/user";
 import { Pressable, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 import { useTranslation } from "react-i18next";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
@@ -104,11 +105,15 @@ function RailItemButton({
 
 export function TabletNavRail({ section }: { section: TabletSection }) {
   const { t } = useTranslation(SHELL_I18N_NAMESPACE);
+  const insets = useSafeAreaInsets();
   // C31-F1: width from the window-dimension source shared with split activation
   // (breakpoint-keyed style values would ride the stale Unistyles breakpoint).
   const { rail } = useTabletColumns();
   return (
-    <View style={[styles.rail, { width: rail }]} testID="shell-tablet-rail">
+    <View
+      style={[styles.rail, { width: rail, paddingTop: insets.top + 12 }]}
+      testID="shell-tablet-rail"
+    >
       {TABLET_SECTIONS.map((item) => (
         <RailItemButton
           key={item.section}

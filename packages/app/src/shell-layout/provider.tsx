@@ -297,6 +297,13 @@ export interface ShellLayoutProviderProps {
   intent: ShellIntent;
   children: ReactNode;
   /**
+   * Horizontal width already consumed outside `ShellLayoutProvider` on the left edge
+   * (e.g. Paseo Go's `ShellTabletSplitHost` rail + list column). Subtracted from the
+   * solved viewport width so `CenterSlot` pins leaf `<Screen>` widths to the real
+   * right detail column instead of the full window width.
+   */
+  leadingExternalWidth?: number;
+  /**
    * When true (default), reconciles stale leading/trailing overlay targets in `usePanelStore`
    * after a placement transition removes overlay eligibility (for example, leading docking
    * invalidating an in-flight opening swipe). Set false in isolated unit tests that do not own
@@ -312,9 +319,21 @@ export interface ShellLayoutProviderProps {
 export function ShellLayoutProvider({
   intent,
   children,
+  leadingExternalWidth = 0,
   reconcileOverlayStore = true,
 }: ShellLayoutProviderProps) {
-  const viewport = useViewportSnapshot();
+  const rawViewport = useViewportSnapshot();
+  const viewport = useMemo<ViewportSnapshot>(() => {
+    if (leadingExternalWidth <= 0) return rawViewport;
+    return {
+      ...rawViewport,
+      width: Math.max(0, rawViewport.width - leadingExternalWidth),
+      safeArea: {
+        ...rawViewport.safeArea,
+        left: 0,
+      },
+    };
+  }, [leadingExternalWidth, rawViewport]);
   const touchPrimaryPointer = useIsTouchPrimaryPointer();
   const resolvedIntent = useMemo(
     () => (intent.touchPrimaryPointer !== undefined ? intent : { ...intent, touchPrimaryPointer }),

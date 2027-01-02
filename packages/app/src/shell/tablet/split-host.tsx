@@ -72,5 +72,6 @@ const styles = StyleSheet.create((theme) => ({
     // (md 720−56−260=404, lg 1024−64−300=660) — pinned so a future width edit
     // that breaks the math fails visibly instead of squashing the session.
     minWidth: TABLET_DETAIL_MIN_WIDTH,
+    overflow: "hidden",
   },
 }));

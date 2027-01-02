@@ -20,8 +20,9 @@ import { useMemo } from "react";
 import { useWindowDimensions } from "react-native";
 import { TABLET_LIST_WIDTH, TABLET_RAIL_WIDTH } from "./metrics";
 
-/** md floor: a window narrower than this stays the compact phone/tab shell. */
-export const TABLET_SPLIT_MIN_WIDTH_DP = 600;
+/** 3-column split floor (rail 56 + list 260 + detail 400 = 716dp): narrower windows
+ * (including 640dp MatePad portrait) stay in single-column portrait tab mode. */
+export const TABLET_SPLIT_MIN_WIDTH_DP = 720;
 /** lg floor: from here the rail/list take the wider (standard) column set. */
 export const TABLET_LARGE_MIN_WIDTH_DP = 992;
 
