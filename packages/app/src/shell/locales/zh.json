@@ -171,6 +171,8 @@
   },
   "workspace": {
     "title": "工作区",
+    "usageTitle": "套餐额度",
+    "usageA11y": "查看各套餐额度",
     "searchPlaceholder": "搜索文件名",
     "searchInputPlaceholder": "搜索文件名（仅已浏览目录）",
     "searchEmptyTitle": "没有匹配的文件",

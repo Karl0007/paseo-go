@@ -171,6 +171,8 @@
   },
   "workspace": {
     "title": "Workspace",
+    "usageTitle": "Plan usage",
+    "usageA11y": "View plan usage",
     "searchPlaceholder": "Search files",
     "searchInputPlaceholder": "Search file names (browsed folders only)",
     "searchEmptyTitle": "No matching files",

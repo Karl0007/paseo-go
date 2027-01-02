@@ -33,10 +33,12 @@ import { StyleSheet } from "react-native-unistyles";
 import type { LucideIcon } from "lucide-react-native";
 import AlertTriangle from "lucide-react-native/icons/triangle-alert";
 import FolderTree from "lucide-react-native/icons/folder-tree";
+import Gauge from "lucide-react-native/icons/gauge";
 import Plus from "lucide-react-native/icons/plus";
 import Search from "lucide-react-native/icons/search";
 import SearchX from "lucide-react-native/icons/search-x";
 import { SidebarAgentListSkeleton } from "@/components/sidebar-agent-list-skeleton";
+import { SidebarSurfaceProvider } from "@/components/sidebar-surface";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/contexts/toast-context";
 import { useAggregatedAgents, type AggregatedAgent } from "@/hooks/use-aggregated-agents";
@@ -44,6 +46,7 @@ import { useOpenAddProject } from "@/hooks/use-open-add-project";
 import { useProjects } from "@/hooks/use-projects";
 import { getHostRuntimeStore, useHostRegistryStatus, useHosts } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { UsageSidebarItem, UsageSidebarRoot, useOpenSidebarUsage } from "@/usage";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { OFFICIAL, SHELL_TAB, shellFilesHref, shellPreviewHref } from "@/shell/routes";
 import { useShellHostStatuses } from "@/shell/runtime/use-shell-host-statuses";
@@ -204,6 +207,45 @@ function ActionRow({
       </View>
       <Text style={styles.actionLabel}>{label}</Text>
     </Pressable>
+  );
+}
+
+// 套餐额度顶栏入口: 复用官方 UsageSidebarRoot / UsageModal，滚动到列表深处也能一键打开。
+function WorkspaceUsageHeaderButton() {
+  const { t } = useTranslation(SHELL_I18N_NAMESPACE);
+  const openUsage = useOpenSidebarUsage();
+  const buttonStyle = useCallback(
+    ({ pressed }: { pressed: boolean }) => [styles.iconButton, pressed && styles.iconButtonPressed],
+    [],
+  );
+  return (
+    <Pressable
+      onPress={openUsage}
+      accessibilityRole="button"
+      accessibilityLabel={t("workspace.usageA11y")}
+      hitSlop={8}
+      testID="shell-workspace-usage-button"
+      style={buttonStyle}
+    >
+      <Gauge size={18} color={styles.iconColor.color} />
+    </Pressable>
+  );
+}
+
+// 套餐额度摘要卡: 位于工作区列表顶部，直接复用官方 UsageSidebarItem 展示各已固定
+// provider 的实时进度条/百分比；点击打开官方 UsageModal 查看全部主机与套餐详情。
+function WorkspaceUsageCard() {
+  const { t } = useTranslation(SHELL_I18N_NAMESPACE);
+  return (
+    <View style={styles.usageCardWrap} testID="shell-workspace-usage-card">
+      <View style={styles.usageCardHeader}>
+        <Gauge size={13} color={styles.usageCardTitle.color} />
+        <Text style={styles.usageCardTitle}>{t("workspace.usageTitle")}</Text>
+      </View>
+      <View style={styles.usageCard}>
+        <UsageSidebarItem />
+      </View>
+    </View>
   );
 }
 
@@ -592,6 +634,8 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
 
   const keyExtractor = useCallback((item: TreeItem) => item.key, []);
 
+  const listHeader = useMemo(() => <WorkspaceUsageCard />, []);
+
   const footer = useMemo(
     () => (
       <View style={styles.footer}>
@@ -720,6 +764,7 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
         data={items}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
+        ListHeaderComponent={listHeader}
         ListFooterComponent={footer}
         contentContainerStyle={styles.listContent}
         refreshControl={refreshControl}
@@ -736,42 +781,49 @@ export function WorkspaceScreenBody({ selectedAgentKey = null }: ShellScreenBody
   }
 
   return (
-    <View style={styles.screen}>
-      {searchActive ? (
-        <ShellTabHeader>
-          <SearchModeBar
-            onQueryChange={setQuery}
-            onCancel={handleSearchClose}
-            placeholder={t("workspace.searchInputPlaceholder")}
-            inputTestID="shell-workspace-search-input"
-            cancelTestID="shell-workspace-search-cancel"
-          />
-        </ShellTabHeader>
-      ) : (
-        <ShellTabHeader title={t("workspace.title")}>
-          <Pressable
-            onPress={handleSearchOpen}
-            accessibilityRole="search"
-            hitSlop={8}
-            testID="shell-workspace-search"
-            style={searchStyle}
-          >
-            <Search size={18} color={styles.iconColor.color} />
-          </Pressable>
-        </ShellTabHeader>
-      )}
-      {/* B8-SWIPE: 换页面板=内容区的父容器（对话 tab 同款拓扑：手势在祖先层，
-          位移只动这层；overflow:hidden 裁掉墙外，flex:1 保住列表尺寸）。 */}
-      <GestureDetector gesture={ring.gesture}>
-        <Animated.View
-          collapsable={false}
-          style={[styles.swipeSurface, ring.surfaceStyle]}
-          onLayout={ring.onSurfaceLayout}
-        >
-          {body}
-        </Animated.View>
-      </GestureDetector>
-    </View>
+    <SidebarSurfaceProvider surface="surface0">
+      <UsageSidebarRoot>
+        <View style={styles.screen}>
+          {searchActive ? (
+            <ShellTabHeader>
+              <SearchModeBar
+                onQueryChange={setQuery}
+                onCancel={handleSearchClose}
+                placeholder={t("workspace.searchInputPlaceholder")}
+                inputTestID="shell-workspace-search-input"
+                cancelTestID="shell-workspace-search-cancel"
+              />
+            </ShellTabHeader>
+          ) : (
+            <ShellTabHeader title={t("workspace.title")}>
+              <View style={styles.headerActions}>
+                <WorkspaceUsageHeaderButton />
+                <Pressable
+                  onPress={handleSearchOpen}
+                  accessibilityRole="search"
+                  hitSlop={8}
+                  testID="shell-workspace-search"
+                  style={searchStyle}
+                >
+                  <Search size={18} color={styles.iconColor.color} />
+                </Pressable>
+              </View>
+            </ShellTabHeader>
+          )}
+          {/* B8-SWIPE: 换页面板=内容区的父容器（对话 tab 同款拓扑：手势在祖先层，
+              位移只动这层；overflow:hidden 裁掉墙外，flex:1 保住列表尺寸）。 */}
+          <GestureDetector gesture={ring.gesture}>
+            <Animated.View
+              collapsable={false}
+              style={[styles.swipeSurface, ring.surfaceStyle]}
+              onLayout={ring.onSurfaceLayout}
+            >
+              {body}
+            </Animated.View>
+          </GestureDetector>
+        </View>
+      </UsageSidebarRoot>
+    </SidebarSurfaceProvider>
   );
 }
 
@@ -786,6 +838,11 @@ const styles = StyleSheet.create((theme) => ({
     overflow: "hidden",
   },
   // KI-12: the header search icon shares the chats header's icon-button tokens.
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+  },
   iconButton: {
     width: 32,
     height: 32,
@@ -798,6 +855,31 @@ const styles = StyleSheet.create((theme) => ({
   },
   iconColor: {
     color: theme.colors.foregroundMuted,
+  },
+  usageCardWrap: {
+    paddingHorizontal: theme.spacing[4],
+    paddingTop: theme.spacing[3],
+    paddingBottom: theme.spacing[1],
+    gap: theme.spacing[1.5],
+  },
+  usageCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+    paddingHorizontal: theme.spacing[1],
+  },
+  usageCardTitle: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.semibold,
+    color: theme.colors.foregroundMuted,
+    textTransform: "uppercase",
+  },
+  usageCard: {
+    borderRadius: theme.borderRadius.lg,
+    backgroundColor: theme.colors.surface1,
+    borderWidth: theme.borderWidth[1],
+    borderColor: theme.colors.border,
+    padding: theme.spacing[1],
   },
   searchEmpty: {
     alignItems: "center",
