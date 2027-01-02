@@ -9,7 +9,7 @@
 // is the only channel that reaches the body in its wide position — outside every
 // navigator, where useFocusEffect cannot be called.
 import { memo, useCallback } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { ChatsScreenBody } from "@/shell/components/chats-screen-body";
 import { emitSectionFocus } from "@/shell/section-focus";
 import { TabletDetailPlaceholder } from "@/shell/tablet/detail-placeholder";

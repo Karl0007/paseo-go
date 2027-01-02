@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import Settings from "lucide-react-native/icons/settings";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -19,6 +19,8 @@ import type { Theme } from "@/styles/theme";
 import { resolveAppVersion } from "@/utils/app-version";
 import { WindowChromeRegion, WindowChromeSafeArea } from "@/utils/desktop-window";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
+import { SHELL } from "@/shell/routes";
+import { usePaseoGoShellActive } from "@/shell/stores/settings";
 import { ConnectButtons } from "./internal/connect-buttons";
 import { InstallGuide } from "./internal/install-guide";
 import { useFirstOnlineHost } from "./internal/use-first-online-host";
@@ -38,15 +40,19 @@ export function WelcomeScreen() {
   const { height } = useWindowDimensions();
   const logoSize = isCompact && height < SHORT_WINDOW_HEIGHT ? SHORT_LOGO_SIZE : LOGO_SIZE;
   const onlineServerId = useFirstOnlineHost();
+  const shellActive = usePaseoGoShellActive();
 
   useEffect(() => {
     if (!onlineServerId) return;
-    router.replace(buildNewWorkspaceRoute({ serverId: onlineServerId }));
-  }, [onlineServerId, router]);
+    router.replace(
+      shellActive ? (SHELL.root as Href) : buildNewWorkspaceRoute({ serverId: onlineServerId }),
+    );
+  }, [onlineServerId, router, shellActive]);
 
   const openNewWorkspace = useCallback(
-    (serverId: string) => router.replace(buildNewWorkspaceRoute({ serverId })),
-    [router],
+    (serverId: string) =>
+      router.replace(shellActive ? (SHELL.root as Href) : buildNewWorkspaceRoute({ serverId })),
+    [router, shellActive],
   );
 
   const contentContainerStyle = useMemo(

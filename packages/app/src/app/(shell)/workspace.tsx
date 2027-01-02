@@ -8,7 +8,7 @@
 // branches so the body's C26 L3 markRead return-stamp (C18 双拍) reaches it in either
 // position — the column lives outside every navigator.
 import { memo, useCallback } from "react";
-import { useFocusEffect } from "@react-navigation/native";
+import { useFocusEffect } from "expo-router/react-navigation";
 import { emitSectionFocus } from "@/shell/section-focus";
 import { WorkspaceScreenBody } from "@/shell/components/workspace-screen-body";
 import { TabletDetailPlaceholder } from "@/shell/tablet/detail-placeholder";

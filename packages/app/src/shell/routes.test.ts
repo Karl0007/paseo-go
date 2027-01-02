@@ -2,7 +2,7 @@
 // hostile ids (spaces, slashes, drive paths, CJK, %-#-& in payloads). This is the
 // guard for the "no hand-assembled strings" rule — the builders must stay the thin
 // wrappers over host-routes they are, or these round-trips break.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -254,5 +254,29 @@ describe("route-name single source ↔ src/app tree (R2-12)", () => {
   it("keeps the group constants embedded in the built paths", () => {
     expect(SHELL.root).toBe(`/${SHELL_ROOT_ROUTE}`);
     expect(DETAIL.preview).toBe(`/${DETAIL_ROOT_ROUTE}/preview`);
+  });
+
+  it("never imports @react-navigation/* directly in shell routes or components (Expo Router 57 vendors its own context)", () => {
+    const srcRoot = path.resolve(APP_DIR, "..");
+    const roots = [
+      path.join(APP_DIR, SHELL_ROOT_ROUTE),
+      path.join(APP_DIR, DETAIL_ROOT_ROUTE),
+      path.join(srcRoot, "shell"),
+    ];
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.tsx?$/.test(entry.name) && !entry.name.includes(".test.")) {
+          const content = readFileSync(full, "utf8");
+          if (/from\s+["']@react-navigation\//.test(content)) {
+            offenders.push(path.relative(srcRoot, full));
+          }
+        }
+      }
+    };
+    roots.forEach(walk);
+    expect(offenders).toEqual([]);
   });
 });

@@ -26,7 +26,7 @@ import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { PortalHost, PortalProvider } from "@gorhom/portal";
 import { DragProvider } from "@/dnd";
 import { LucideProvider } from "lucide-react-native/context";
-import { useNavigationContainerRef, useRouter } from "expo-router";
+import { useNavigationContainerRef, useRouter, type Href } from "expo-router";
 import {
   createContext,
   type ReactNode,
@@ -171,6 +171,8 @@ import {
 } from "@/utils/desktop-window";
 import { buildNewWorkspaceRoute } from "@/utils/host-routes";
 import ShellTabletSplitHost from "@/shell/tablet/split-host";
+import { SHELL } from "@/shell/routes";
+import { usePaseoGoShellActive } from "@/shell/stores/settings";
 import { NotificationOpenRouter } from "@/notification-open/react";
 import { ensureOsNotificationPermission } from "@/utils/os-notifications";
 
@@ -722,6 +724,7 @@ function DesktopWindowControlsSync() {
 function OfferLinkListener() {
   const router = useRouter();
   const openAddHost = useOpenAddHost();
+  const shellActive = usePaseoGoShellActive();
 
   useEffect(
     () =>
@@ -729,10 +732,13 @@ function OfferLinkListener() {
         if (!isImportableConnectionLink(url)) return;
         openAddHost({
           openedLink: url,
-          onAdded: (serverId) => router.replace(buildNewWorkspaceRoute({ serverId })),
+          onAdded: (serverId) =>
+            router.replace(
+              shellActive ? (SHELL.root as Href) : buildNewWorkspaceRoute({ serverId }),
+            ),
         });
       }),
-    [openAddHost, router],
+    [openAddHost, router, shellActive],
   );
 
   return null;
