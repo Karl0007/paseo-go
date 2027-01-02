@@ -3,9 +3,9 @@
 // unit-testable without React Native. No i18n here — translated fragments arrive
 // through `labels`, injected by the caller.
 //
-// Title  = 项目名(worktree)   (B5-TITLE/F12-D: parentheses; a 备注 = the shell
-//          rename (alias) alone — D21/B6-TITLE: `agent.title` is never a 备注, the
-//          daemon stamps it with the first prompt at birth)
+// Title  = local alias (note) > server `agent.title` > 项目名(worktree)
+//          (parentheses for worktree checkout; Web/mobile renames write server
+//          `agent.title` so both sides stay in sync).
 // Subtitle priority: [草稿]+draft text > [需要回复]+preview > [出错]+preview >
 //                    「我: 」/bare preview > 占位小字 (B5-SUB/F13: the second line is
 //                    ALWAYS there — an all-empty chain renders the translated
@@ -120,31 +120,31 @@ export function worktreeSegment(cwd: string): string {
 }
 
 export interface ChatRowTitleInput {
-  /** `resolveProjectPlacement().projectName` — the same source the row always used. */
+  /** `resolveProjectPlacement().projectName` — fallback when neither alias nor server title exists. */
   projectName: string;
   cwd: string;
-  /**
-   * An explicit 备注 (the shell rename lives OUTSIDE this builder: the row applies
-   * the alias before calling it, D21). `agent.title` MUST NOT be passed — a daemon
-   * stamps it with the first prompt at birth, so it is a provisional summary, not a
-   * rename. `null`/blank = no 备注, the default `项目(worktree)` renders.
-   */
+  /** Local shell alias override (highest priority when non-empty). */
   note: string | null | undefined;
+  /** Server-side `agent.title` (synced across Web/CLI/mobile; second priority after local alias). */
+  agentTitle?: string | null | undefined;
 }
 
 /**
- * `项目(worktree)`, or the 备注 alone when there is one (B5-TITLE ruling F12/D: a
- * manual rename IS the title — no default summary, no project prefix). The worktree
- * segment drops out when it repeats the project (a plain checkout, where cwd's tail
- * IS the project directory) so the common case reads 「paseo」 and not
- * 「paseo(paseo)」. A `/` in the project name is a remote owner/repo
- * (deriveProjectName hands GitHub keys through as `getpaseo/paseo`) — the row shows
- * the repo short name, the owner adds noise at 14sp (B4-ROW tail).
+ * Resolves the chat list row title in priority order:
+ * local alias (`note`) > server `agent.title` > `项目(worktree)`.
+ * The worktree segment drops out when it repeats the project (a plain checkout,
+ * where cwd's tail IS the project directory) so the common case reads 「paseo」
+ * and not 「paseo(paseo)」. A `/` in the project name is a remote owner/repo
+ * (`getpaseo/paseo`) — the row shows the repo short name.
  */
 export function buildChatRowTitle(input: ChatRowTitleInput): string {
   const note = singleLine(input.note);
   if (note.length > 0) {
     return note;
+  }
+  const agentTitle = singleLine(input.agentTitle);
+  if (agentTitle.length > 0) {
+    return agentTitle;
   }
   const projectSegments = singleLine(input.projectName).split("/").filter(Boolean);
   const project = projectSegments[projectSegments.length - 1] ?? "";

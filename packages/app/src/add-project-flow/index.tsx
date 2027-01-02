@@ -26,6 +26,7 @@ import { useRecommendedProjectPaths } from "@/stores/session-store-hooks";
 import { formatShortcut } from "@/utils/format-shortcut";
 import { getShortcutOs } from "@/utils/shortcut-platform";
 import { CloneTab, useCloneTab } from "./clone-tab";
+import { DirectoryBrowserSheet } from "./directory-browser-sheet";
 import { ExistingTab, useExistingTab } from "./existing-tab";
 import { focusedControlOwnsEnter } from "./focused-control";
 import {
@@ -108,6 +109,27 @@ interface AddProjectFlowProps {
   onClose: () => void;
 }
 
+function useExistingFolderBrowser(input: {
+  host: ReturnType<typeof currentAddProjectHost>;
+  offline: boolean;
+  onNativeBrowse: () => void;
+  onOpenFolder: (path: string) => void;
+}) {
+  const { host, offline, onNativeBrowse, onOpenFolder } = input;
+  const canNativeBrowse = host?.canBrowse === true;
+  const [open, setOpen] = useState(false);
+  const trigger = useCallback(() => {
+    if (canNativeBrowse) {
+      onNativeBrowse();
+      return;
+    }
+    setOpen(true);
+  }, [canNativeBrowse, onNativeBrowse]);
+  const close = useCallback(() => setOpen(false), []);
+  const select = useCallback((path: string) => onOpenFolder(path), [onOpenFolder]);
+  return { visible: open && !offline, trigger, close, select };
+}
+
 /**
  * Add project: one sheet with a tab per way to add one. The flow state lives in `./model`; this
  * component wires it to the host, the searches, and the keys.
@@ -179,6 +201,13 @@ export function AddProjectFlow({ request, onClose }: AddProjectFlowProps) {
     (name: string) => setState((current) => setNewFolderName(current, name)),
     [],
   );
+
+  const existingBrowser = useExistingFolderBrowser({
+    host,
+    offline,
+    onNativeBrowse: actions.browse,
+    onOpenFolder: actions.openFolder,
+  });
 
   // The key handler reads the latest view without re-registering the overlay on every keystroke.
   const viewRef = useRef(view);
@@ -273,12 +302,12 @@ export function AddProjectFlow({ request, onClose }: AddProjectFlowProps) {
       <ExistingTab
         view={existing}
         query={state.existing.query}
-        canBrowse={host.canBrowse && !offline}
+        canBrowse={host.canAddProject && !offline}
         disabled={submitting}
         autoFocus={keyboardPresent}
         onQueryChange={changeQuery}
         onSelectRow={selectRow}
-        onBrowse={actions.browse}
+        onBrowse={existingBrowser.trigger}
       />
     );
   } else if (state.tab === "clone") {
@@ -337,6 +366,17 @@ export function AddProjectFlow({ request, onClose }: AddProjectFlowProps) {
       <View key={host ? state.tab : "no-host"} style={styles.tabBody}>
         {body}
       </View>
+      <DirectoryBrowserSheet
+        visible={existingBrowser.visible}
+        hostId={state.hostId}
+        initialPath={defaultLocation}
+        recommendedPaths={recommendedPaths}
+        title="Select project folder"
+        confirmLabel="Open this folder"
+        onSelect={existingBrowser.select}
+        onClose={existingBrowser.close}
+        testID="add-project-flow-existing-browser"
+      />
     </AdaptiveModalSheet>
   );
 }

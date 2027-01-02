@@ -1,14 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import type { View } from "react-native";
+import { useCallback, useState } from "react";
 import { withUnistyles } from "react-native-unistyles";
 import HardDrive from "lucide-react-native/icons/hard-drive";
-import { buildProjectPickerOptions } from "@/components/project-picker-options";
-import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { FieldTrigger } from "@/screens/new-workspace/form/field-trigger";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { shortenPath } from "@/utils/shorten-path";
-import { buildSuggestedParentDirectories } from "./options";
-import { useDirectorySearch } from "./searches";
+import { DirectoryBrowserSheet } from "./directory-browser-sheet";
 
 const ThemedHardDrive = withUnistyles(HardDrive);
 const mutedColor = (theme: Theme) => ({ color: theme.colors.foregroundMuted });
@@ -26,7 +22,7 @@ interface LocationFieldProps {
   testID: string;
 }
 
-/** Picks the parent directory for a new project: recent parents, a folder search, or a typed path. */
+/** Picks the parent directory for a new/cloned project using an interactive folder browser. */
 export function LocationField({
   hostId,
   location,
@@ -36,49 +32,13 @@ export function LocationField({
   disabled,
   testID,
 }: LocationFieldProps) {
-  const anchorRef = useRef<View>(null);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const search = useDirectorySearch({ hostId, query, enabled: open && query.trim().length > 0 });
-
-  // The same builder as the Existing tab: a typed path first, then matching suggestions and
-  // folders the host found.
-  const pickerOptions = useMemo(() => {
-    const suggestions = [
-      location,
-      ...buildSuggestedParentDirectories(recommendedPaths).filter((path) => path !== location),
-    ];
-    return buildProjectPickerOptions({
-      recommendedPaths: suggestions,
-      serverPaths: search.items,
-      query,
-    });
-  }, [location, query, recommendedPaths, search.items]);
-  const options = useMemo<ComboboxOption[]>(
-    () =>
-      pickerOptions.map(
-        (option): ComboboxOption => ({
-          id: option.path,
-          label: shortenPath(option.path),
-          description: option.kind === "path" ? "Use this folder" : undefined,
-          kind: "directory",
-        }),
-      ),
-    [pickerOptions],
-  );
-  // Like the Existing tab: while a new search runs, only a typed path is picked for Enter.
-  const awaitingOptions = search.pending && pickerOptions[0]?.kind !== "path";
-
   const handleOpen = useCallback(() => setOpen(true), []);
-  const handleOpenChange = useCallback((next: boolean) => {
-    setOpen(next);
-    if (!next) setQuery("");
-  }, []);
+  const handleClose = useCallback(() => setOpen(false), []);
 
   return (
     <>
       <FieldTrigger
-        ref={anchorRef}
         variant="field"
         label="Location"
         accessibilityLabel="Project location"
@@ -88,21 +48,16 @@ export function LocationField({
         disabled={disabled}
         testID={testID}
       />
-      <Combobox
-        options={options}
-        value={location}
+      <DirectoryBrowserSheet
+        visible={open}
+        hostId={hostId}
+        initialPath={location}
+        recommendedPaths={recommendedPaths}
+        title="Select location"
+        confirmLabel="Use this folder"
         onSelect={onChange}
-        searchable
-        remoteSearch
-        remoteSearchPending={awaitingOptions}
-        onSearchQueryChange={setQuery}
-        searchPlaceholder="Search folders or enter a path"
-        emptyText={search.error ?? (search.pending ? "Searching..." : "No matching folders")}
-        title="Location"
-        open={open}
-        onOpenChange={handleOpenChange}
-        anchorRef={anchorRef}
-        desktopPlacement="bottom-start"
+        onClose={handleClose}
+        testID="add-project-flow-location-browser"
       />
     </>
   );

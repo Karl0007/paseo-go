@@ -515,14 +515,9 @@ function ChatRowInner({
       agent.agent.provider,
     ],
   );
-  // D21 (B6-TITLE / batch-6 F18): the row's 备注 is the shell rename and nothing
-  // else. `agent.title` is NOT fed in — the daemon stamps it at birth with the
-  // first prompt truncated (`deriveInitialAgentTitle`), so a session the user never
-  // renamed used to render its prompt excerpt as the whole title line, which is not
-  // the F12 default format. `buildChatRowTitle` keeps the `note` parameter for a
-  // future explicit 备注 source; today the row passes none and the alias below wins
-  // outright (C33's rename screen, the menu title and the delete confirm all read
-  // the same alias).
+  // Title priority: local alias > server `agent.title` > `项目(worktree)` > untitled.
+  // Keeping `agent.title` visible in 对话 rows ensures renames from Web/desktop/CLI
+  // show up immediately on mobile, matching Workspace L3 and the session header.
   const projectName = useMemo(
     () =>
       resolveProjectPlacement({
@@ -536,11 +531,12 @@ function ChatRowInner({
       buildChatRowTitle({
         projectName,
         cwd: agent.agent.cwd,
-        note: null,
+        note: alias,
+        agentTitle: agent.agent.title,
       }),
-    [projectName, agent.agent.cwd],
+    [projectName, agent.agent.cwd, alias, agent.agent.title],
   );
-  const displayTitle = alias ?? (composedTitle.length > 0 ? composedTitle : t("chats.untitled"));
+  const displayTitle = composedTitle.length > 0 ? composedTitle : t("chats.untitled");
   // R4-13: the subtitle is built HERE so the row's a11y label can speak it (see
   // `ChatSubtitle`). Ruling 2: it shows the composer's unsent text — the official
   // session composer's own key (`agent:${serverId}:${agentId}` = buildDraftStoreKey,

@@ -190,6 +190,7 @@
     "emptyTitle": "No hosts yet",
     "emptyHint": "Connect a Paseo daemon and your projects and files show up here.",
     "worktreeEmpty": "No chats",
+    "openFiles": "View files",
     "a11yExpanded": "Expanded",
     "a11yCollapsed": "Collapsed",
     "archiveGate": {
@@ -333,7 +334,7 @@
     "hostSettingsOffline": "Offline · open this host's official settings",
     "shellModeHeader": "Shell settings",
     "shellMode": "Shell mode",
-    "shellModeHint": "Opens the Paseo Go tabs instead of the official home. Takes effect after restart. Env default: {{env}}.",
+    "shellModeHint": "Opens the Paseo Go tabs instead of the official home. Switches immediately, and can also be toggled back in Official Settings. Env default: {{env}}.",
     "theme": "Theme",
     "themeHint": "Writes the official appearance setting; applies immediately.",
     "themeAuto": "System",

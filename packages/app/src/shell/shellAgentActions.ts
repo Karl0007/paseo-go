@@ -42,7 +42,7 @@ export interface ShellChatTarget {
 /** The daemon surface the action layer needs; `Pick` keeps test doubles honest. */
 export type ShellAgentClientPort = Pick<
   DaemonClient,
-  "cancelAgent" | "deleteAgent" | "refreshAgent"
+  "cancelAgent" | "deleteAgent" | "refreshAgent" | "updateAgent"
 >;
 
 export type ShellActionTranslate = (key: string, options?: Record<string, unknown>) => string;
@@ -70,8 +70,12 @@ export interface ShellAgentActions {
    */
   pin: (target: ShellChatTarget, index?: number) => void;
   unpin: (target: ShellChatTarget) => void;
-  /** Shell-local alias; blank input clears it back to the daemon title. */
-  rename: (target: ShellChatTarget, alias: string) => void;
+  /**
+   * Renames the chat: online hosts sync to daemon `agent.title` via `updateAgent`
+   * (bidirectional with Web/desktop) and clear any stale local alias; offline hosts
+   * store a local alias fallback. Blank input clears the local alias.
+   */
+  rename: (target: ShellChatTarget, alias: string) => Promise<void>;
   archive: (target: ShellChatTarget) => void;
   unarchive: (target: ShellChatTarget) => void;
   stop: (target: ShellChatTarget) => Promise<void>;
@@ -121,7 +125,7 @@ export function createShellAgentActions(deps: ShellAgentActionDeps): ShellAgentA
       usePaseoGoPinsStore.getState().togglePin(target.key, false);
       notify(t("chats.toast.unpinned"));
     },
-    rename: (target, alias) => {
+    rename: async (target, alias) => {
       const trimmed = alias.trim();
       haptic();
       if (trimmed === "") {
@@ -129,8 +133,19 @@ export function createShellAgentActions(deps: ShellAgentActionDeps): ShellAgentA
         notify(t("chats.toast.aliasCleared"));
         return;
       }
-      usePaseoGoPinsStore.getState().setAlias(target.key, trimmed);
-      notify(t("chats.toast.renamed"));
+      const client = getClient(target.serverId);
+      if (!client) {
+        usePaseoGoPinsStore.getState().setAlias(target.key, trimmed);
+        notify(t("chats.toast.renamed"));
+        return;
+      }
+      try {
+        await client.updateAgent(target.agentId, { name: trimmed });
+        usePaseoGoPinsStore.getState().setAlias(target.key, null);
+        notify(t("chats.toast.renamed"));
+      } catch (error) {
+        reportError(t("chats.errors.actionFailed"), errorText(error));
+      }
     },
     archive: (target) => {
       haptic();

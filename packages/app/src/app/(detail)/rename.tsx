@@ -23,6 +23,7 @@ import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { SHELL } from "@/shell/routes";
 import { detailBack } from "@/shell/detail-back";
 import { usePaseoGoPinsStore } from "@/shell/stores/pins";
+import { useSessionStore } from "@/stores/session-store";
 import {
   useShellAgentActions,
   type ShellAgentActions,
@@ -51,7 +52,7 @@ export function createRenameScreenHandlers(deps: {
 }): { save: (value: string) => void; cancel: () => void } {
   return {
     save: (value) => {
-      deps.rename(deps.target, value);
+      void deps.rename(deps.target, value);
       deps.goBack();
     },
     cancel: deps.goBack,
@@ -121,6 +122,12 @@ export default function DetailRenameScreen() {
   const [hydrated, setHydrated] = useState(() => usePaseoGoPinsStore.persist.hasHydrated());
   useEffect(() => usePaseoGoPinsStore.persist.onFinishHydration(() => setHydrated(true)), []);
   const alias = usePaseoGoPinsStore((state) => (target ? state.aliases[target.key] : undefined));
+  const serverTitle = useSessionStore((state) =>
+    target
+      ? (state.sessions[target.serverId]?.agents.get(target.agentId)?.title ?? undefined)
+      : undefined,
+  );
+  const initialName = alias ?? serverTitle;
   const actions = useShellAgentActions();
 
   // KI-9 返回：真弹栈回来源屏（长按菜单/胶囊 ⋯ 各回其位）；深链直达时兑底
@@ -145,7 +152,7 @@ export default function DetailRenameScreen() {
         </Text>
       </View>
       {target && hydrated ? (
-        <RenameFormBody target={target} alias={alias} actions={actions} goBack={goBack} />
+        <RenameFormBody target={target} alias={initialName} actions={actions} goBack={goBack} />
       ) : (
         <View style={styles.skeleton} testID="shell-rename-skeleton">
           <View style={styles.skeletonLabel} />

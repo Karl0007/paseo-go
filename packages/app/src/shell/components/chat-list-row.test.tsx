@@ -142,39 +142,45 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ChatListRow title line (D21: alias > 项目(worktree))", () => {
-  it("renders the default 项目(worktree) for an unrenamed session whose daemon title is a prompt", () => {
-    renderRow(agentFixture());
+describe("ChatListRow title line (alias > agent.title > 项目(worktree))", () => {
+  it("renders server agent.title when present and no local alias overrides it", () => {
+    renderRow(agentFixture({ title: "PV导演" }));
     const line = titleLine();
-    expect(line).toContain("paseo-go(fix-login)");
-    // The regression itself: the provisional title must not leak into the row.
-    expect(line).not.toContain(PROVISIONAL_TITLE);
-  });
-
-  it("renders the shell rename alone when an alias exists", () => {
-    usePaseoGoPinsStore.setState({ aliases: { [KEY]: "登录修复" } });
-    renderRow(agentFixture());
-    const line = titleLine();
-    expect(line).toContain("登录修复");
-    expect(line).not.toContain(PROVISIONAL_TITLE);
+    expect(line).toContain("PV导演");
     expect(line).not.toContain("paseo-go(fix-login)");
   });
 
-  it("falls back to the default format when the rename is cleared (留空恢复默认)", () => {
-    // `ShellAgentActions.rename` maps a blank input to `setAlias(key, null)`, which
-    // DELETES the slot — the row must then read the default, not an empty title.
-    usePaseoGoPinsStore.getState().setAlias(KEY, "登录修复");
-    usePaseoGoPinsStore.getState().setAlias(KEY, null);
-    renderRow(agentFixture());
+  it("falls back to 项目(worktree) when both alias and server title are absent", () => {
+    renderRow(agentFixture({ title: null }));
     const line = titleLine();
     expect(line).toContain("paseo-go(fix-login)");
     expect(line).not.toContain(PROVISIONAL_TITLE);
   });
 
+  it("renders the local alias alone when an alias exists", () => {
+    usePaseoGoPinsStore.setState({ aliases: { [KEY]: "登录修复" } });
+    renderRow(agentFixture({ title: "PV导演" }));
+    const line = titleLine();
+    expect(line).toContain("登录修复");
+    expect(line).not.toContain("PV导演");
+    expect(line).not.toContain("paseo-go(fix-login)");
+  });
+
+  it("falls back to server title (or default) when the local alias is cleared (留空恢复默认)", () => {
+    usePaseoGoPinsStore.getState().setAlias(KEY, "登录修复");
+    usePaseoGoPinsStore.getState().setAlias(KEY, null);
+    renderRow(agentFixture({ title: "PV导演" }));
+    expect(titleLine()).toContain("PV导演");
+
+    cleanup();
+    renderRow(agentFixture({ title: null }));
+    expect(titleLine()).toContain("paseo-go(fix-login)");
+  });
+
   it("speaks the same title the pixels show (accessibilityLabel replaces child text)", () => {
-    renderRow(agentFixture());
+    renderRow(agentFixture({ title: "PV导演" }));
     expect(screen.getByTestId(`shell-chat-row-${KEY}`).getAttribute("aria-label")).toContain(
-      "paseo-go(fix-login)",
+      "PV导演",
     );
   });
 });
@@ -393,7 +399,7 @@ describe("ChatListRow 子任务 chip (B9-SUBACT + REVIEW-B9-03)", () => {
   });
 
   it("speaks the chip in the row label — the FULL read order pinned (REVIEW-B9-13)", () => {
-    renderRow(agentFixture({ activeSubagents: 4 }));
+    renderRow(agentFixture({ title: null, activeSubagents: 4 }));
     // B8-08 全串先例: toContain let a reordered or duplicated label pass. The
     // whole spoken string is the contract — title · subtitle · ownership · 子任务
     // (the badge word's slot is LAST before the offline tail; move it → this red).

@@ -190,6 +190,7 @@
     "emptyTitle": "还没有主机",
     "emptyHint": "连接一台 Paseo daemon，项目与文件会出现在这里。",
     "worktreeEmpty": "暂无对话",
+    "openFiles": "查看文件",
     "a11yExpanded": "已展开",
     "a11yCollapsed": "已收起",
     "archiveGate": {
@@ -333,7 +334,7 @@
     "hostSettingsOffline": "离线 · 打开该主机的官方设置",
     "shellModeHeader": "壳设置",
     "shellMode": "壳模式",
-    "shellModeHint": "开启后进入 Paseo Go 三 tab 而非官方首页，重启生效。环境默认值：{{env}}。",
+    "shellModeHint": "开启后进入 Paseo Go 三 tab 而非官方首页，切换即时生效；也可在官方全局设置中随时切回。环境默认值：{{env}}。",
     "theme": "主题",
     "themeHint": "写入官方外观设置，即时生效。",
     "themeAuto": "跟随",

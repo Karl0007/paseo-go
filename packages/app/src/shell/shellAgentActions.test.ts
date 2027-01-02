@@ -44,7 +44,7 @@ function makeDeps(client: ShellAgentClientPort | null) {
   };
 }
 
-/** The port's three RPCs as resolved spies; individual tests override what they need. */
+/** The port's RPCs as resolved spies; individual tests override what they need. */
 function makeClient() {
   return {
     cancelAgent: vi.fn(async () => {}),
@@ -54,6 +54,7 @@ function makeClient() {
       agentId: "a1",
       requestId: "test-refresh",
     })),
+    updateAgent: vi.fn(async () => {}),
   };
 }
 
@@ -95,15 +96,42 @@ describe("local actions", () => {
     expect(deps.haptic).toHaveBeenCalledTimes(2);
   });
 
-  it("rename trims into an alias; blank clears it back to the daemon title", () => {
+  it("rename offline stores a local alias; blank clears it back to the daemon title", async () => {
     // R2-22: clearAlias 死导出已删——「空提交=清除」是唯一的清除路径。
     const { deps } = makeDeps(null);
     const actions = createShellAgentActions(deps);
-    actions.rename(target, "  重构对话  ");
+    await actions.rename(target, "  重构对话  ");
     expect(usePaseoGoPinsStore.getState().aliases["s1:a1"]).toBe("重构对话");
-    actions.rename(target, "   ");
+    expect(deps.notify).toHaveBeenLastCalledWith("chats.toast.renamed");
+    await actions.rename(target, "   ");
     expect(usePaseoGoPinsStore.getState().aliases["s1:a1"]).toBeUndefined();
     expect(deps.notify).toHaveBeenLastCalledWith("chats.toast.aliasCleared");
+  });
+
+  it("rename online syncs to the daemon via updateAgent and clears any stale local alias", async () => {
+    const client = makeClient();
+    const { deps } = makeDeps(client);
+    usePaseoGoPinsStore.setState({ aliases: { "s1:a1": "旧别名" } });
+    await createShellAgentActions(deps).rename(target, "  PV导演  ");
+    expect(client.updateAgent).toHaveBeenCalledWith("a1", { name: "PV导演" });
+    expect(usePaseoGoPinsStore.getState().aliases["s1:a1"]).toBeUndefined();
+    expect(deps.notify).toHaveBeenCalledWith("chats.toast.renamed");
+    expect(deps.reportError).not.toHaveBeenCalled();
+  });
+
+  it("rename surfaces a daemon rejection without wiping an existing local alias", async () => {
+    const client = {
+      ...makeClient(),
+      updateAgent: vi.fn(async () => {
+        throw new Error("denied");
+      }),
+    };
+    const { deps } = makeDeps(client);
+    usePaseoGoPinsStore.setState({ aliases: { "s1:a1": "旧别名" } });
+    await createShellAgentActions(deps).rename(target, "新名字");
+    expect(deps.reportError).toHaveBeenCalledWith("chats.errors.actionFailed", "denied");
+    expect(usePaseoGoPinsStore.getState().aliases["s1:a1"]).toBe("旧别名");
+    expect(deps.notify).not.toHaveBeenCalled();
   });
 
   it("archive / unarchive drive the archive store", () => {

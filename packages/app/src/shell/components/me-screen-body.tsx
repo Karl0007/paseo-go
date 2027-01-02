@@ -40,6 +40,7 @@ import { useShellRingSwipe } from "@/shell/gestures/use-shell-ring-swipe";
 import { useShellHostStatuses } from "@/shell/runtime/use-shell-host-statuses";
 import { clearPaseoGoLocalData, resetShellStores } from "@/shell/stores/clear-local-data";
 import { usePaseoGoSettingsStore, type ShellTab } from "@/shell/stores/settings";
+import { applyShellModeToggle } from "@/shell/switch-shell-mode";
 import { usePaseoGoArchiveStore } from "@/shell/stores/archive";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import { subscribeRailRetap } from "@/shell/tablet/rail-events";
@@ -260,7 +261,6 @@ export function MeScreenBody() {
 
   // 壳设置 store (缝隙消费方: src/app/index.tsx 的 shellMode、_layout 的 defaultTab)。
   const shellMode = usePaseoGoSettingsStore((state) => state.shellMode);
-  const setShellMode = usePaseoGoSettingsStore((state) => state.setShellMode);
   const defaultTab = usePaseoGoSettingsStore((state) => state.defaultTab);
   const setDefaultTab = usePaseoGoSettingsStore((state) => state.setDefaultTab);
   const notifications = usePaseoGoSettingsStore((state) => state.notifications);
@@ -298,14 +298,11 @@ export function MeScreenBody() {
     },
     [setDefaultTab],
   );
-  // C12: 开关切换补触觉（官方 Switch 不自发）。
-  const handleToggleShellMode = useCallback(
-    (value: boolean) => {
-      tapHaptic();
-      setShellMode(value);
-    },
-    [setShellMode],
-  );
+  // C12: 开关切换补触觉（官方 Switch 不自发），并即时切换根路由。
+  const handleToggleShellMode = useCallback((value: boolean) => {
+    tapHaptic();
+    applyShellModeToggle(value);
+  }, []);
   const handleToggleNotifications = useCallback(
     (value: boolean) => {
       tapHaptic();

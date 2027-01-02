@@ -63,6 +63,41 @@ describe("buildChatRowTitle", () => {
     ).toBe("ship it");
   });
 
+  it("shows server agentTitle when no local note exists, and lets note win over agentTitle", () => {
+    expect(
+      buildChatRowTitle({
+        projectName: "CardGame",
+        cwd: "C:\\work\\CardGame",
+        note: null,
+        agentTitle: "PV导演",
+      }),
+    ).toBe("PV导演");
+    expect(
+      buildChatRowTitle({
+        projectName: "CardGame",
+        cwd: "C:\\work\\CardGame",
+        note: "本地别名",
+        agentTitle: "PV导演",
+      }),
+    ).toBe("本地别名");
+    expect(
+      buildChatRowTitle({
+        projectName: "CardGame",
+        cwd: "C:\\work\\CardGame",
+        note: "   ",
+        agentTitle: "  PV\n导演 ",
+      }),
+    ).toBe("PV 导演");
+    expect(
+      buildChatRowTitle({
+        projectName: "CardGame",
+        cwd: "C:\\work\\CardGame",
+        note: null,
+        agentTitle: "   ",
+      }),
+    ).toBe("CardGame");
+  });
+
   it("falls back to the default title for a blank or whitespace-only note", () => {
     expect(buildChatRowTitle({ projectName: "repo", cwd: "/srv/repo", note: "   " })).toBe("repo");
     expect(

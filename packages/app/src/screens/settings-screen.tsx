@@ -140,6 +140,10 @@ import {
 } from "@/navigation/settings-navigation";
 import { isNative, isWeb } from "@/constants/platform";
 import { useOpenOnboarding } from "@/onboarding";
+import { SHELL_MODE_ENV_DEFAULT } from "@/shell/config";
+import { ensureShellI18n, SHELL_I18N_NAMESPACE } from "@/shell/i18n";
+import { usePaseoGoSettingsStore } from "@/shell/stores/settings";
+import { applyShellModeToggle } from "@/shell/switch-shell-mode";
 
 // ---------------------------------------------------------------------------
 // View model
@@ -229,6 +233,7 @@ function LanguageMenuItem({ value, activeLocale, selected, onChange }: LanguageM
 
 function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps) {
   const { t, i18n } = useTranslation();
+  const showShellModeToggle = useShowShellModeSettingsRow();
   const activeLocale = getActiveLocale(i18n.language);
   const selectedLanguageOption = LANGUAGE_OPTIONS.find(
     (option) => option.value === settings.language,
@@ -264,11 +269,42 @@ function GeneralSection({ settings, handleLanguageChange }: GeneralSectionProps)
             </DropdownMenuContent>
           </DropdownMenu>
         </SettingsRow>
+        {showShellModeToggle ? <ShellModeSettingsRow /> : null}
         {isNative ? null : <ShowSetupAgainRow />}
         <PluginExecutionBypassRow />
         {getExternalProtocolApprovalsHandle() ? <ExternalAppLinksRow /> : null}
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+function useShowShellModeSettingsRow(): boolean {
+  const shellMode = usePaseoGoSettingsStore((state) => state.shellMode);
+  return SHELL_MODE_ENV_DEFAULT || shellMode !== null;
+}
+
+function ShellModeSettingsRow() {
+  ensureShellI18n();
+  const { t } = useTranslation(SHELL_I18N_NAMESPACE);
+  const router = useRouter();
+  const shellMode = usePaseoGoSettingsStore((state) => state.shellMode);
+  const active = shellMode ?? SHELL_MODE_ENV_DEFAULT;
+
+  const handleToggle = useCallback(
+    (value: boolean) => {
+      applyShellModeToggle(value, router);
+    },
+    [router],
+  );
+
+  return (
+    <SettingsSwitch
+      label={t("me.shellMode")}
+      hint={t("me.shellModeHint", { env: SHELL_MODE_ENV_DEFAULT ? "on" : "off" })}
+      value={active}
+      onValueChange={handleToggle}
+      testID="settings-shell-mode-row"
+    />
   );
 }
 

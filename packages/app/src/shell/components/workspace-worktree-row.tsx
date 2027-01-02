@@ -1,10 +1,10 @@
 // L2 worktree 行 (DESIGN §14.8, card C26): worktree 名 (代表记录 title‖name) +
-// 路径尾段/分支副行 + 展开 chevron + 合并活跃角标. 行体 = 该 worktree 的文件页
-// (代表记录 id); chevron 钮 = 展开/收起 L3; 长按 = 菜单「复制 worktree 路径 +
-// 归档工作区」——可见项/禁用条件来自纯矩阵 `worktreeMenuPlan`（R2-22，对齐
-// chatMenuPlan 姿势）;归档走官方 archiveWorkspace RPC (经 workspace-archive
-// 的乐观隐藏)，对合并前全部记录一次执行. 菜单复用官方 ContextMenu popover
-// 引擎 (C33 形态).
+// 路径尾段/分支副行 + 展开 chevron + 右侧独立「查看文件」按钮 + 合并活跃角标.
+// 行体与 chevron = 展开/收起 L3；右侧文件按钮 = 打开该 worktree 的文件页
+// (代表记录 id)；长按行体 = 菜单「复制 worktree 路径 + 归档工作区」——可见项/
+// 禁用条件来自纯矩阵 `worktreeMenuPlan`（R2-22，对齐 chatMenuPlan 姿势）；归档走
+// 官方 archiveWorkspace RPC (经 workspace-archive 的乐观隐藏)，对合并前全部记录
+// 一次执行。菜单复用官方 ContextMenu popover 引擎 (C33 形态)。
 import { useCallback, type ReactElement } from "react";
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
@@ -13,6 +13,7 @@ import Archive from "lucide-react-native/icons/archive";
 import Check from "lucide-react-native/icons/check";
 import ChevronDown from "lucide-react-native/icons/chevron-down";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
+import FolderOpen from "lucide-react-native/icons/folder-open";
 import GitBranch from "lucide-react-native/icons/git-branch";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -28,9 +29,9 @@ import { worktreeMenuPlan } from "@/shell/workspace/worktree-menu";
 import { WorkspaceTreeBadge } from "@/shell/components/workspace-project-row";
 import { pathTail, type ShellWorktreeRow, type WorkspaceTreeAgent } from "@/shell/workspace/derive";
 
-// C12 无障碍/触觉: chevron 钮 44dp 目标 + 长按/复制的轻触觉（官方 sidebar idiom，
-// fire-and-forget）。
+// C12 无障碍/触觉: chevron 与右侧文件按钮均保持 >=44dp 触控目标 + 长按/复制轻触觉。
 const CHEVRON_HIT_SLOP = { top: 12, bottom: 12, left: 10, right: 10 } as const;
+const FILES_HIT_SLOP = { top: 6, bottom: 6, left: 6, right: 6 } as const;
 const ThemedArchive = withUnistyles(Archive, (theme) => ({ color: theme.colors.foregroundMuted }));
 const ThemedCheck = withUnistyles(Check, (theme) => ({ color: theme.colors.foregroundMuted }));
 
@@ -85,9 +86,20 @@ export function WorkspaceWorktreeRow<A extends WorkspaceTreeAgent>({
     ({ pressed }: { pressed: boolean }) => [styles.body, pressed && styles.rowPressed],
     [],
   );
+  const filesButtonStyle = useCallback(
+    ({ pressed }: { pressed: boolean }) => [
+      styles.filesButton,
+      pressed && styles.filesButtonPressed,
+    ],
+    [],
+  );
   const tail = pathTail(row.cwd);
   const subtitle = [tail.length > 0 ? tail : null, row.branch].filter(Boolean).join(" · ");
-  const labelParts = [row.name, subtitle.length > 0 ? subtitle : null];
+  const labelParts = [
+    row.name,
+    subtitle.length > 0 ? subtitle : null,
+    expanded ? t("workspace.a11yExpanded") : t("workspace.a11yCollapsed"),
+  ];
   if (row.activeCount > 0)
     labelParts.push(t("workspace.a11yActiveAgents", { count: row.activeCount }));
   if (dimmed) labelParts.push(t("chats.hostStatus.offline"));
@@ -116,7 +128,7 @@ export function WorkspaceWorktreeRow<A extends WorkspaceTreeAgent>({
           testID={`shell-workspace-worktree-${row.key}`}
           accessibilityRole="button"
           accessibilityLabel={labelParts.filter(Boolean).join(" · ")}
-          onPress={handleOpen}
+          onPress={handleToggle}
           onLongPress={selectionHaptic}
           style={triggerStyle}
         >
@@ -135,12 +147,24 @@ export function WorkspaceWorktreeRow<A extends WorkspaceTreeAgent>({
               </Text>
             ) : null}
           </View>
+        </ContextMenuTrigger>
+        <View style={styles.trailing}>
+          <Pressable
+            onPress={handleOpen}
+            accessibilityRole="button"
+            accessibilityLabel={t("workspace.openFiles")}
+            hitSlop={FILES_HIT_SLOP}
+            style={filesButtonStyle}
+            testID={`shell-workspace-worktree-files-${row.key}`}
+          >
+            <FolderOpen size={17} color={styles.filesIcon.color} />
+          </Pressable>
           <WorkspaceTreeBadge
             activeCount={row.activeCount}
             needsInputCount={row.needsInputCount}
             testID={`shell-workspace-worktree-badge-${row.key}`}
           />
-        </ContextMenuTrigger>
+        </View>
       </View>
       <ContextMenuContent width={280} testID={`shell-workspace-worktree-menu-${row.key}`}>
         {worktreeMenuPlan({ cwd: row.cwd }).map((item) =>
@@ -174,6 +198,7 @@ const styles = StyleSheet.create((theme) => ({
   shell: {
     flexDirection: "row",
     alignItems: "center",
+    paddingRight: theme.spacing[4],
     backgroundColor: theme.colors.surface0,
   },
   shellDimmed: {
@@ -196,10 +221,28 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
     paddingVertical: theme.spacing[2],
     paddingLeft: theme.spacing[2],
-    paddingRight: theme.spacing[4],
+    paddingRight: theme.spacing[2],
   },
   rowPressed: {
     backgroundColor: theme.colors.surface1,
+  },
+  trailing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[2],
+  },
+  filesButton: {
+    width: 32,
+    height: 32,
+    borderRadius: theme.borderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filesButtonPressed: {
+    backgroundColor: theme.colors.surface2,
+  },
+  filesIcon: {
+    color: theme.colors.foregroundMuted,
   },
   iconWrap: {
     width: 22,
