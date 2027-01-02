@@ -17,7 +17,10 @@ import (
 	"tailscale.com/tsnet"
 )
 
-const maxRecentLogs = 40
+const (
+	maxRecentLogs           = 40
+	defaultNetDebounceDelay = 450 * time.Millisecond
+)
 
 // Engine manages an embedded userspace Tailscale node (tsnet.Server) plus the
 // loopback Paseo bridge and WebView smart proxy. All exported methods follow
@@ -26,17 +29,18 @@ type Engine struct {
 	stateDir string
 	bridge   PlatformBridge
 
-	mu           sync.Mutex
-	started      bool
-	srv          *tsnet.Server
-	localClient  *local.Client
-	wsBridge     *loopbackBridge
-	httpProxy    *smartProxy
-	watchCancel  context.CancelFunc
-	status       statusSnapshot
-	matcher      routeMatcher
-	peers        []peerInfo
-	lastNetEvent time.Time
+	mu               sync.Mutex
+	started          bool
+	srv              *tsnet.Server
+	localClient      *local.Client
+	wsBridge         *loopbackBridge
+	httpProxy        *smartProxy
+	watchCancel      context.CancelFunc
+	status           statusSnapshot
+	matcher          routeMatcher
+	peers            []peerInfo
+	netDebounceTimer *time.Timer
+	netDebounceDelay time.Duration
 }
 
 // NewEngine creates an Engine whose persistent Tailscale node state lives under stateDir.
@@ -51,6 +55,7 @@ func NewEngine(stateDir string, bridge PlatformBridge) *Engine {
 		matcher: routeMatcher{
 			PeerHostnames: make(map[string]struct{}),
 		},
+		netDebounceDelay: defaultNetDebounceDelay,
 	}
 }
 
@@ -174,6 +179,10 @@ func (e *Engine) Stop() error {
 	wsBridge := e.wsBridge
 	httpProxy := e.httpProxy
 	srv := e.srv
+	if e.netDebounceTimer != nil {
+		e.netDebounceTimer.Stop()
+		e.netDebounceTimer = nil
+	}
 	e.watchCancel = nil
 	e.wsBridge = nil
 	e.httpProxy = nil
@@ -245,37 +254,62 @@ func (e *Engine) Logout() error {
 
 // NotifyNetworkChanged is called by Android's ConnectivityManager.NetworkCallback
 // (or iOS NWPathMonitor) whenever Wi-Fi/Cellular/VPN changes. It updates the
-// platform default route, injects a link-change event into tsnet's netmon so
-// magicsock/DERP rebind immediately, and bumps networkEpoch for JS reconnects.
+// platform default route and schedules a trailing-debounced link-change injection
+// so rapid VPN toggle bursts settle cleanly on the final active network.
 func (e *Engine) NotifyNetworkChanged(defaultIfName, defaultGateway string) error {
 	updatePlatformDefaultRoute(strings.TrimSpace(defaultIfName), strings.TrimSpace(defaultGateway))
 
 	e.mu.Lock()
-	now := time.Now()
-	if !e.lastNetEvent.IsZero() && now.Sub(e.lastNetEvent) < 250*time.Millisecond {
+	if !e.started {
 		e.mu.Unlock()
 		return nil
 	}
-	e.lastNetEvent = now
-	srv := e.srv
-	started := e.started
-	if started {
-		e.status.NetworkEpoch++
+	delay := e.netDebounceDelay
+	if delay <= 0 {
+		delay = defaultNetDebounceDelay
 	}
+	if e.netDebounceTimer != nil {
+		e.netDebounceTimer.Stop()
+	}
+	e.netDebounceTimer = time.AfterFunc(delay, e.flushNetworkChange)
+	e.mu.Unlock()
+	return nil
+}
+
+func (e *Engine) flushNetworkChange() {
+	// Re-read the final settled platform interfaces and default route once the
+	// OS callback burst finishes.
+	if e.bridge != nil {
+		_, _ = getAndroidSafeInterfaces()
+	}
+
+	e.mu.Lock()
+	if !e.started {
+		e.mu.Unlock()
+		return
+	}
+	e.netDebounceTimer = nil
+	srv := e.srv
+	lc := e.localClient
+	e.status.NetworkEpoch++
 	snap := e.snapshotLocked()
 	e.mu.Unlock()
 
-	if !started || srv == nil {
-		return nil
-	}
-
-	if sys := srv.Sys(); sys != nil {
-		if nm, ok := sys.NetMon.GetOK(); ok && nm != nil {
-			nm.InjectEvent()
+	if srv != nil {
+		if sys := srv.Sys(); sys != nil {
+			if nm, ok := sys.NetMon.GetOK(); ok && nm != nil {
+				nm.InjectEvent()
+			}
 		}
 	}
 	e.emitStatus(snap)
-	return nil
+
+	if lc != nil && srv != nil {
+		go func() {
+			time.Sleep(1500 * time.Millisecond)
+			e.refreshFullStatus(context.Background(), lc, srv)
+		}()
+	}
 }
 
 // GetStatusJSON returns the latest status snapshot as JSON.
@@ -335,16 +369,30 @@ func (e *Engine) TestDial(hostPort string, timeoutMs int) (string, error) {
 	}
 	if lc != nil {
 		if st, err := lc.Status(ctx); err == nil && st != nil {
-			host, _, _ := net.SplitHostPort(hostPort)
-			if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-				for _, peer := range st.Peer {
+			host, _, _ := net.SplitHostPort(strings.TrimSpace(hostPort))
+			normHost := strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+			parsedIP, ipErr := netip.ParseAddr(normHost)
+			for _, peer := range st.Peer {
+				matched := false
+				if ipErr == nil {
 					for _, pip := range peer.TailscaleIPs {
-						if pip == ip {
-							res.CurAddr = peer.CurAddr
-							res.Relay = peer.Relay
+						if pip == parsedIP {
+							matched = true
 							break
 						}
 					}
+				} else if normHost != "" {
+					peerHost := strings.ToLower(strings.TrimSpace(peer.HostName))
+					peerDNS := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(peer.DNSName)), ".")
+					shortDNS, _, _ := strings.Cut(peerDNS, ".")
+					if normHost == peerHost || normHost == peerDNS || (shortDNS != "" && normHost == shortDNS) {
+						matched = true
+					}
+				}
+				if matched {
+					res.CurAddr = peer.CurAddr
+					res.Relay = peer.Relay
+					break
 				}
 			}
 		}

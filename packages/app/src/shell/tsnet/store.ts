@@ -53,6 +53,7 @@ interface PaseoGoTsnetState {
   logout: () => Promise<void>;
   refreshStatus: () => Promise<void>;
   refreshPeers: () => Promise<void>;
+  reconnectNetwork: () => Promise<void>;
   testDial: (hostPort: string) => Promise<TsnetDialTestResult>;
   syncWebViewProxy: (active: boolean) => Promise<boolean>;
 }
@@ -217,6 +218,16 @@ export const usePaseoGoTsnetStore = create<PaseoGoTsnetState>()(
         set({ peers });
       },
 
+      reconnectNetwork: async () => {
+        if (!get().available) return;
+        await notifyTsnetNetworkChanged();
+        const status = await getTsnetStatus();
+        handleIncomingStatus(status);
+        const peers = await getTsnetPeers();
+        set({ peers });
+        triggerTailnetHostReconnect();
+      },
+
       testDial: async (hostPort) => {
         return testTsnetDial(hostPort, 8000);
       },
@@ -248,12 +259,28 @@ export const usePaseoGoTsnetStore = create<PaseoGoTsnetState>()(
   ),
 );
 
+/** Collects lowercased MagicDNS short names & hostnames from discovered Tailnet peers. */
+export function collectPeerHostnames(peers: readonly TsnetPeer[]): string[] {
+  const names = new Set<string>();
+  for (const peer of peers) {
+    const host = peer.hostName.trim().toLowerCase();
+    if (host) names.add(host);
+    const dns = peer.dnsName.trim().toLowerCase().replace(/\.$/, "");
+    if (dns) {
+      names.add(dns);
+      const shortName = dns.split(".")[0];
+      if (shortName) names.add(shortName);
+    }
+  }
+  return Array.from(names);
+}
+
 /**
  * Returns the active loopback bridge endpoint when embedded Tailscale is enabled
  * and listening, or `null` when traffic should use the device's normal network.
  */
 export function getActiveTsnetBridgeEndpoint(): TsnetBridgeEndpoint | null {
-  const { enabled, available, status } = usePaseoGoTsnetStore.getState();
+  const { enabled, available, status, peers } = usePaseoGoTsnetStore.getState();
   if (!enabled || !available || status.bridgePort <= 0 || !status.bridgeToken) {
     return null;
   }
@@ -261,6 +288,7 @@ export function getActiveTsnetBridgeEndpoint(): TsnetBridgeEndpoint | null {
     port: status.bridgePort,
     token: status.bridgeToken,
     magicDnsSuffix: status.magicDnsSuffix,
+    peerHostnames: collectPeerHostnames(peers),
   };
 }
 

@@ -8,6 +8,7 @@ export interface TsnetBridgeEndpoint {
   token: string;
   magicDnsSuffix?: string;
   extraDomains?: readonly string[];
+  peerHostnames?: readonly string[];
 }
 
 function normalizeHost(raw: string): string {
@@ -48,27 +49,26 @@ export function isTailscaleIpv6(host: string): boolean {
   return normalized.startsWith("fd7a:115c:a1e0:");
 }
 
+function matchesDomain(host: string, rawDomain: string | undefined): boolean {
+  if (!rawDomain) return false;
+  const domain = normalizeDomain(rawDomain);
+  return Boolean(domain) && (host === domain || host.endsWith(`.${domain}`));
+}
+
 export function isTailnetHostname(
   rawHost: string,
-  options?: { magicDnsSuffix?: string; extraDomains?: readonly string[] },
+  options?: {
+    magicDnsSuffix?: string;
+    extraDomains?: readonly string[];
+    peerHostnames?: readonly string[];
+  },
 ): boolean {
   const host = normalizeHost(rawHost);
   if (!host) return false;
   if (isTailscaleIpv4(host) || isTailscaleIpv6(host)) return true;
-  if (host === "ts.net" || host.endsWith(".ts.net")) return true;
-
-  const suffix = options?.magicDnsSuffix ? normalizeDomain(options.magicDnsSuffix) : "";
-  if (suffix && (host === suffix || host.endsWith(`.${suffix}`))) {
-    return true;
-  }
-
-  for (const rawDomain of options?.extraDomains ?? []) {
-    const domain = normalizeDomain(rawDomain);
-    if (domain && (host === domain || host.endsWith(`.${domain}`))) {
-      return true;
-    }
-  }
-  return false;
+  if (matchesDomain(host, "ts.net") || matchesDomain(host, options?.magicDnsSuffix)) return true;
+  if (options?.extraDomains?.some((d) => matchesDomain(host, d))) return true;
+  return Boolean(options?.peerHostnames?.some((p) => normalizeHost(p) === host));
 }
 
 /**
@@ -105,6 +105,7 @@ export function rewriteUrlForTsnetBridge(
     !isTailnetHostname(parsed.hostname, {
       magicDnsSuffix: bridge.magicDnsSuffix,
       extraDomains: bridge.extraDomains,
+      peerHostnames: bridge.peerHostnames,
     })
   ) {
     return rawUrl;

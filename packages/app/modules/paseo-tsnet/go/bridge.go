@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -142,6 +143,7 @@ func (b *loopbackBridge) serveWebSocket(
 	outReq.URL = &url.URL{Path: target.UpstreamPath, RawQuery: r.URL.RawQuery}
 	outReq.RequestURI = reqURI
 	outReq.Host = target.HostPort
+	rewriteLoopbackOriginHeader(outReq.Header, target)
 
 	if err := writeRawUpgradeRequest(upstreamConn, outReq, reqURI); err != nil {
 		_ = upstreamConn.Close()
@@ -222,6 +224,7 @@ func (b *loopbackBridge) serveHTTP(w http.ResponseWriter, r *http.Request, targe
 			pr.Out.URL.RawPath = ""
 			pr.Out.URL.RawQuery = r.URL.RawQuery
 			pr.Out.Host = target.HostPort
+			rewriteLoopbackOriginHeader(pr.Out.Header, target)
 		},
 		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, err error) {
 			http.Error(rw, fmt.Sprintf("tsnet http bridge error: %v", err), http.StatusBadGateway)
@@ -251,4 +254,36 @@ func defaultPortForScheme(scheme string) string {
 	default:
 		return "80"
 	}
+}
+
+// rewriteLoopbackOriginHeader rewrites a loopback Origin (e.g. "http://127.0.0.1:41241"
+// auto-synthesized by React Native / OkHttp from our loopback bridge URL) to match the
+// real Tailnet target Host so Paseo's same-origin WebSocket/CORS validation succeeds.
+// Non-loopback origins are preserved verbatim.
+func rewriteLoopbackOriginHeader(h http.Header, target parsedBridgeTarget) {
+	rawOrigin := strings.TrimSpace(h.Get("Origin"))
+	if rawOrigin == "" {
+		return
+	}
+	u, err := url.Parse(rawOrigin)
+	if err != nil {
+		return
+	}
+	if !isLoopbackOriginHost(u.Hostname()) {
+		return
+	}
+	httpScheme := "http"
+	if target.Scheme == "https" || target.Scheme == "wss" {
+		httpScheme = "https"
+	}
+	h.Set("Origin", httpScheme+"://"+target.HostPort)
+}
+
+func isLoopbackOriginHost(host string) bool {
+	h := strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(h)
+	return err == nil && ip.IsLoopback()
 }

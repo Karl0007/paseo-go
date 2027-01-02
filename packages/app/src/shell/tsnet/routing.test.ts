@@ -20,20 +20,29 @@ describe("shell tsnet routing", () => {
     expect(isTailscaleIpv6("fe80::1")).toBe(false);
   });
 
-  it("matches ts.net, magicDnsSuffix, and extraDomains", () => {
+  it("matches ts.net, magicDnsSuffix, extraDomains, and bare peerHostnames", () => {
     expect(isTailnetHostname("desktop-qhargh6.tail07ded5.ts.net")).toBe(true);
     expect(isTailnetHostname("nas.custom.internal", { extraDomains: ["custom.internal"] })).toBe(
       true,
     );
+    expect(isTailnetHostname("desktop-qhargh6", { peerHostnames: ["DESKTOP-QHARGH6"] })).toBe(true);
     expect(isTailnetHostname("relay.paseo.sh")).toBe(false);
     expect(isTailnetHostname("127.0.0.1")).toBe(false);
   });
 
   it("rewrites Tailnet ws/wss/http/https URLs to loopback bridge and leaves non-Tailnet URLs untouched", () => {
-    const bridge = { port: 43210, token: "tok123", magicDnsSuffix: "tail07ded5.ts.net" };
+    const bridge = {
+      port: 43210,
+      token: "tok123",
+      magicDnsSuffix: "tail07ded5.ts.net",
+      peerHostnames: ["desktop-qhargh6"],
+    };
 
     expect(rewriteUrlForTsnetBridge("ws://100.79.101.62:6767/ws?v=2", bridge)).toBe(
       "ws://127.0.0.1:43210/_tsnet/tok123/ws/100.79.101.62:6767/ws?v=2",
+    );
+    expect(rewriteUrlForTsnetBridge("ws://desktop-qhargh6:6767/ws", bridge)).toBe(
+      "ws://127.0.0.1:43210/_tsnet/tok123/ws/desktop-qhargh6:6767/ws",
     );
     expect(rewriteUrlForTsnetBridge("wss://laptop.tail07ded5.ts.net/ws", bridge)).toBe(
       "ws://127.0.0.1:43210/_tsnet/tok123/wss/laptop.tail07ded5.ts.net:443/ws",

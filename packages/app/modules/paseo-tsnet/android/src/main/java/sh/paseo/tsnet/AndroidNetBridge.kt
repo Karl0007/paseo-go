@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Provides SELinux-safe Android network interface enumeration (no NETLINK_ROUTE),
@@ -28,21 +29,29 @@ internal class AndroidNetBridge(
   @Volatile
   private var callbackRegistered = false
 
+  @Volatile
+  private var lastTopologySnapshot = ""
+
+  private val networkFingerprints = ConcurrentHashMap<Network, String>()
+
   private val networkCallback = object : ConnectivityManager.NetworkCallback() {
     override fun onAvailable(network: Network) {
-      dispatchNetworkChange()
+      updateNetworkState(network)
     }
 
     override fun onLost(network: Network) {
-      dispatchNetworkChange()
+      networkFingerprints.remove(network)
+      dispatchIfTopologyChanged()
     }
 
     override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
-      dispatchNetworkChange()
+      updateNetworkState(network, linkPropertiesOverride = linkProperties)
     }
 
     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-      dispatchNetworkChange()
+      // Only react to structural transport/VPN/internet capability transitions,
+      // ignoring 5G/Wi-Fi RSSI or bandwidth estimate jitter.
+      updateNetworkState(network, capabilitiesOverride = capabilities)
     }
   }
 
@@ -71,6 +80,8 @@ internal class AndroidNetBridge(
       // Ignore already-unregistered races on teardown.
     } finally {
       callbackRegistered = false
+      networkFingerprints.clear()
+      lastTopologySnapshot = ""
     }
   }
 
@@ -153,7 +164,68 @@ internal class AndroidNetBridge(
     }
   }
 
-  private fun dispatchNetworkChange() {
+  private fun updateNetworkState(
+    network: Network,
+    linkPropertiesOverride: LinkProperties? = null,
+    capabilitiesOverride: NetworkCapabilities? = null,
+  ) {
+    val cm = connectivityManager ?: return
+    val fp = runCatching {
+      val lp = linkPropertiesOverride ?: cm.getLinkProperties(network)
+      val caps = capabilitiesOverride ?: cm.getNetworkCapabilities(network)
+      buildNetworkFingerprint(lp, caps)
+    }.getOrDefault("")
+    if (fp.isNotEmpty()) {
+      networkFingerprints[network] = fp
+    }
+    dispatchIfTopologyChanged()
+  }
+
+  private fun buildNetworkFingerprint(lp: LinkProperties?, caps: NetworkCapabilities?): String {
+    val transports = buildString {
+      if (caps != null) {
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) append('V')
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) append('W')
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) append('C')
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) append('E')
+        if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) append('I')
+        if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) append('A')
+        if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) append('N')
+      }
+    }
+    val ifName = lp?.interfaceName.orEmpty()
+    val addrs = lp?.linkAddresses
+      ?.mapNotNull { it.address?.hostAddress?.substringBefore('%') }
+      ?.sorted()
+      ?.joinToString(",")
+      .orEmpty()
+    val gw = lp?.routes
+      ?.firstOrNull { route ->
+        val isDefault = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          route.isDefaultRoute
+        } else {
+          route.destination.prefixLength == 0
+        }
+        isDefault && route.gateway is Inet4Address
+      }
+      ?.gateway
+      ?.hostAddress
+      .orEmpty()
+    return "$transports|$ifName|$addrs|$gw"
+  }
+
+  private fun dispatchIfTopologyChanged() {
+    val cm = connectivityManager ?: return
+    val activeKey = runCatching { cm.activeNetwork?.toString().orEmpty() }.getOrDefault("")
+    val entries = networkFingerprints.entries
+      .map { "${it.key}=${it.value}" }
+      .sorted()
+      .joinToString(";")
+    val snapshot = "$activeKey::$entries"
+    if (snapshot == lastTopologySnapshot) {
+      return
+    }
+    lastTopologySnapshot = snapshot
     val (ifName, gw) = currentDefaultRoute()
     onNetworkChanged(ifName, gw)
   }

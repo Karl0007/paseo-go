@@ -24,7 +24,7 @@ import { useHosts } from "@/runtime/host-runtime";
 import { SHELL_I18N_NAMESPACE } from "@/shell/i18n";
 import { SHELL } from "@/shell/routes";
 import { isTailnetHostname } from "@/shell/tsnet/routing";
-import { usePaseoGoTsnetStore } from "@/shell/tsnet/store";
+import { collectPeerHostnames, usePaseoGoTsnetStore } from "@/shell/tsnet/store";
 import { confirmDialog } from "@/utils/confirm-dialog";
 import type { TsnetDialTestResult, TsnetPeer, TsnetStatus } from "../../../modules/paseo-tsnet";
 
@@ -41,6 +41,7 @@ interface TailnetHostTarget {
 function extractHostTargets(
   hosts: ReturnType<typeof useHosts>,
   magicDnsSuffix?: string,
+  peerHostnames?: readonly string[],
 ): TailnetHostTarget[] {
   const seen = new Set<string>();
   const out: TailnetHostTarget[] = [];
@@ -52,7 +53,7 @@ function extractHostTargets(
       const rawHost = endpoint.startsWith("[")
         ? endpoint.slice(1, endpoint.indexOf("]"))
         : (endpoint.split(":")[0] ?? "");
-      if (isTailnetHostname(rawHost, { magicDnsSuffix })) {
+      if (isTailnetHostname(rawHost, { magicDnsSuffix, peerHostnames })) {
         seen.add(endpoint);
         out.push({ label: host.label, endpoint });
       }
@@ -99,7 +100,7 @@ function StatusInfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.infoRow}>
       <Text style={styles.infoLabel}>{label}</Text>
-      <Text style={styles.infoValue} numberOfLines={1} selectable>
+      <Text style={styles.infoValue} numberOfLines={1} ellipsizeMode="middle" selectable>
         {value}
       </Text>
     </View>
@@ -205,7 +206,17 @@ function TailscaleEnableCard({
   );
 }
 
-function TailscaleStatusCard({ status, enabled }: { status: TsnetStatus; enabled: boolean }) {
+function TailscaleStatusCard({
+  status,
+  enabled,
+  busy,
+  onReconnect,
+}: {
+  status: TsnetStatus;
+  enabled: boolean;
+  busy: boolean;
+  onReconnect: () => void;
+}) {
   const { t } = useTranslation(SHELL_I18N_NAMESPACE);
   const stateLabel = resolveStateLabel(status, enabled, t);
   return (
@@ -226,6 +237,20 @@ function TailscaleStatusCard({ status, enabled }: { status: TsnetStatus; enabled
               total: status.peerCount,
             })}
           />
+        ) : null}
+        {status.running ? (
+          <>
+            <Text style={styles.muted}>{t("tailscale.vpnP2pHint")}</Text>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onPress={onReconnect}
+              testID="tsnet-reconnect-network"
+            >
+              {t("tailscale.reconnectButton")}
+            </Button>
+          </>
         ) : null}
         {status.lastError ? (
           <Text style={styles.errorText} selectable>
@@ -434,6 +459,7 @@ export default function ShellTailscaleScreen() {
   const logout = usePaseoGoTsnetStore((s) => s.logout);
   const refreshStatus = usePaseoGoTsnetStore((s) => s.refreshStatus);
   const refreshPeers = usePaseoGoTsnetStore((s) => s.refreshPeers);
+  const reconnectNetwork = usePaseoGoTsnetStore((s) => s.reconnectNetwork);
   const testDial = usePaseoGoTsnetStore((s) => s.testDial);
 
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -464,9 +490,10 @@ export default function ShellTailscaleScreen() {
     }
   }, [status.authUrl, t, toast]);
 
+  const peerHostnames = useMemo(() => collectPeerHostnames(peers), [peers]);
   const hostTargets = useMemo(
-    () => extractHostTargets(hosts, status.magicDnsSuffix),
-    [hosts, status.magicDnsSuffix],
+    () => extractHostTargets(hosts, status.magicDnsSuffix, peerHostnames),
+    [hosts, peerHostnames, status.magicDnsSuffix],
   );
   const sortedPeers = useMemo(
     () =>
@@ -531,6 +558,14 @@ export default function ShellTailscaleScreen() {
     void refreshStatus();
     void refreshPeers();
   }, [refreshPeers, refreshStatus]);
+
+  const handleReconnect = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    void (async () => {
+      await reconnectNetwork();
+      toast.show(t("tailscale.reconnected"));
+    })();
+  }, [reconnectNetwork, t, toast]);
 
   const handleLogout = useCallback(() => {
     void (async () => {
@@ -610,23 +645,30 @@ export default function ShellTailscaleScreen() {
         ) : (
           <>
             <TailscaleEnableCard enabled={enabled} busy={busy} onToggle={handleToggle} />
-            <TailscaleStatusCard status={status} enabled={enabled} />
-            <TailscaleLoginCard
-              authUrl={status.authUrl}
+            <TailscaleStatusCard
+              status={status}
+              enabled={enabled}
               busy={busy}
-              hostnameInitial={hostname}
-              authKeyResetKey={authKeyResetKey}
-              authKeyHasValue={authKeyInput.trim().length > 0}
-              controlUrlInitial={controlUrl}
-              showAdvanced={showAdvanced}
-              onHostnameChange={setHostnameInput}
-              onAuthKeyChange={setAuthKeyInput}
-              onControlUrlChange={setControlUrlInput}
-              onToggleAdvanced={toggleAdvanced}
-              onInteractiveLogin={handleInteractiveLogin}
-              onCopyAuthUrl={handleCopyAuthUrl}
-              onAuthKeySubmit={handleAuthKeySubmit}
+              onReconnect={handleReconnect}
             />
+            {status.running ? null : (
+              <TailscaleLoginCard
+                authUrl={status.authUrl}
+                busy={busy}
+                hostnameInitial={hostname}
+                authKeyResetKey={authKeyResetKey}
+                authKeyHasValue={authKeyInput.trim().length > 0}
+                controlUrlInitial={controlUrl}
+                showAdvanced={showAdvanced}
+                onHostnameChange={setHostnameInput}
+                onAuthKeyChange={setAuthKeyInput}
+                onControlUrlChange={setControlUrlInput}
+                onToggleAdvanced={toggleAdvanced}
+                onInteractiveLogin={handleInteractiveLogin}
+                onCopyAuthUrl={handleCopyAuthUrl}
+                onAuthKeySubmit={handleAuthKeySubmit}
+              />
+            )}
             {status.running ? (
               <TailscaleProbeCard
                 targets={hostTargets}

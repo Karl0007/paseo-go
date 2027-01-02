@@ -3,6 +3,7 @@ package tsnetbridge
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -10,8 +11,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestParsePlatformInterfaces(t *testing.T) {
@@ -90,6 +93,7 @@ func TestParseBridgePath(t *testing.T) {
 func TestLoopbackBridgeHTTPAndSecurity(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Upstream-Host", r.Host)
+		w.Header().Set("X-Upstream-Origin", r.Header.Get("Origin"))
 		_, _ = fmt.Fprintf(w, "path=%s&q=%s", r.URL.Path, r.URL.RawQuery)
 	}))
 	defer upstream.Close()
@@ -108,9 +112,14 @@ func TestLoopbackBridgeHTTPAndSecurity(t *testing.T) {
 	}
 	defer bridge.Close()
 
-	// 1. Valid token + tailnet host succeeds.
+	// 1. Valid token + tailnet host succeeds and rewrites loopback Origin to target host.
 	reqURL := fmt.Sprintf("http://127.0.0.1:%d/_tsnet/%s/http/100.79.101.62:6767/api/files/download?token=abc", bridge.port, bridge.token)
-	resp, err := http.Get(reqURL)
+	req, err := http.NewRequest(http.MethodGet, reqURL, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Origin", fmt.Sprintf("http://127.0.0.1:%d", bridge.port))
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET through bridge: %v", err)
 	}
@@ -124,6 +133,21 @@ func TestLoopbackBridgeHTTPAndSecurity(t *testing.T) {
 	}
 	if dialedHost != "100.79.101.62:6767" {
 		t.Fatalf("dialedHost=%q, want 100.79.101.62:6767", dialedHost)
+	}
+	if got := resp.Header.Get("X-Upstream-Origin"); got != "http://100.79.101.62:6767" {
+		t.Fatalf("X-Upstream-Origin=%q, want http://100.79.101.62:6767", got)
+	}
+
+	// 1b. Non-loopback Origin is preserved verbatim.
+	req2, _ := http.NewRequest(http.MethodGet, reqURL, nil)
+	req2.Header.Set("Origin", "https://console.example.com")
+	resp, err = http.DefaultClient.Do(req2)
+	if err != nil {
+		t.Fatalf("GET custom origin: %v", err)
+	}
+	_ = resp.Body.Close()
+	if got := resp.Header.Get("X-Upstream-Origin"); got != "https://console.example.com" {
+		t.Fatalf("X-Upstream-Origin=%q, want https://console.example.com", got)
 	}
 
 	// 2. Bad token is rejected with 403.
@@ -167,7 +191,7 @@ func TestLoopbackBridgeWebSocketSplice(t *testing.T) {
 		if err != nil {
 			return
 		}
-		_, _ = fmt.Fprintf(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Seen-Path: %s\r\nX-Seen-Host: %s\r\n\r\n", req.URL.RequestURI(), req.Host)
+		_, _ = fmt.Fprintf(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nX-Seen-Path: %s\r\nX-Seen-Host: %s\r\nX-Seen-Origin: %s\r\n\r\n", req.URL.RequestURI(), req.Host, req.Header.Get("Origin"))
 		_, _ = io.Copy(conn, br)
 	}()
 
@@ -188,7 +212,7 @@ func TestLoopbackBridgeWebSocketSplice(t *testing.T) {
 	}
 	defer conn.Close()
 
-	upgradeReq := fmt.Sprintf("GET /_tsnet/%s/ws/100.89.111.70:6767/ws?v=1 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n", bridge.token, bridge.port)
+	upgradeReq := fmt.Sprintf("GET /_tsnet/%s/ws/100.89.111.70:6767/ws?v=1 HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: http://127.0.0.1:%d\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\r\n", bridge.token, bridge.port, bridge.port)
 	if _, err := io.WriteString(conn, upgradeReq); err != nil {
 		t.Fatalf("write upgrade: %v", err)
 	}
@@ -206,6 +230,9 @@ func TestLoopbackBridgeWebSocketSplice(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-Seen-Host"); got != "100.89.111.70:6767" {
 		t.Fatalf("X-Seen-Host=%q, want 100.89.111.70:6767", got)
+	}
+	if got := resp.Header.Get("X-Seen-Origin"); got != "http://100.89.111.70:6767" {
+		t.Fatalf("X-Seen-Origin=%q, want http://100.89.111.70:6767", got)
 	}
 
 	if _, err := io.WriteString(conn, "ping-over-tsnet"); err != nil {
@@ -271,5 +298,62 @@ func TestSmartProxySplitRouting(t *testing.T) {
 	_ = resp.Body.Close()
 	if string(b2) != "from-public" || pubDials.Load() != 1 {
 		t.Fatalf("body=%q pubDials=%d", string(b2), pubDials.Load())
+	}
+}
+
+type stubPlatformBridge struct {
+	mu          sync.Mutex
+	ifacesCalls int
+	emissions   []statusSnapshot
+}
+
+func (s *stubPlatformBridge) GetInterfacesJSON() string {
+	s.mu.Lock()
+	s.ifacesCalls++
+	s.mu.Unlock()
+	return `[{"name":"lo","index":1,"mtu":65536,"up":true,"loopback":true,"addrs":["127.0.0.1/8"]}]`
+}
+
+func (s *stubPlatformBridge) GetSystemProxy() string { return "" }
+
+func (s *stubPlatformBridge) OnStatusChange(statusJSON string) {
+	var snap statusSnapshot
+	if err := json.Unmarshal([]byte(statusJSON), &snap); err == nil {
+		s.mu.Lock()
+		s.emissions = append(s.emissions, snap)
+		s.mu.Unlock()
+	}
+}
+
+func TestEngineNotifyNetworkChangedTrailingDebounce(t *testing.T) {
+	stub := &stubPlatformBridge{}
+	eng := NewEngine(t.TempDir(), stub)
+	eng.mu.Lock()
+	eng.started = true
+	eng.netDebounceDelay = 35 * time.Millisecond
+	eng.mu.Unlock()
+	defer func() { _ = eng.Stop() }()
+
+	// Simulate an Android VPN toggle burst firing 5 callbacks within 10ms.
+	for i := 0; i < 5; i++ {
+		if err := eng.NotifyNetworkChanged(fmt.Sprintf("tun%d", i), ""); err != nil {
+			t.Fatalf("NotifyNetworkChanged(%d): %v", i, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	// Wait past the trailing debounce window.
+	time.Sleep(120 * time.Millisecond)
+
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
+	if len(stub.emissions) != 1 {
+		t.Fatalf("expected 1 coalesced trailing status emission, got %d", len(stub.emissions))
+	}
+	if stub.emissions[0].NetworkEpoch != 1 {
+		t.Fatalf("NetworkEpoch=%d, want 1", stub.emissions[0].NetworkEpoch)
+	}
+	if stub.ifacesCalls < 1 {
+		t.Fatalf("expected flushNetworkChange to refresh interfaces, got %d calls", stub.ifacesCalls)
 	}
 }
