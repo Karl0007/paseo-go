@@ -6,7 +6,9 @@ import {
   buildQuickJumpRoots,
   detectHostWindowsStyle,
   filterDirectoryBrowserEntries,
+  formatRecentRootLabel,
   isDirectPathInput,
+  isPathInsideOrEqual,
   normalizeBrowsePath,
   pathComparisonKey,
   resolveChildDirectoryPath,
@@ -54,6 +56,26 @@ describe("resolveChildDirectoryPath & buildDirectoryBrowserEntries", () => {
       { name: "zeta", path: "C:\\work\\zeta" },
     ]);
   });
+
+  it("hides Windows $ metadata folders and System Volume Information at drive roots only", () => {
+    const rootEntries = buildDirectoryBrowserEntries("C:\\", [
+      { path: "$Recycle.Bin", kind: "directory" },
+      { path: "$SysReset", kind: "directory" },
+      { path: "System Volume Information", kind: "directory" },
+      { path: "work", kind: "directory" },
+      { path: "Users", kind: "directory" },
+    ]);
+    expect(rootEntries).toEqual([
+      { name: "Users", path: "C:\\Users" },
+      { name: "work", path: "C:\\work" },
+    ]);
+
+    // Inside a non-root folder, user folders starting with $ are not hidden.
+    const nestedEntries = buildDirectoryBrowserEntries("C:\\work", [
+      { path: "$special", kind: "directory" },
+    ]);
+    expect(nestedEntries).toEqual([{ name: "$special", path: "C:\\work\\$special" }]);
+  });
 });
 
 describe("buildBreadcrumbs & browserParentDirectory", () => {
@@ -80,31 +102,58 @@ describe("buildBreadcrumbs & browserParentDirectory", () => {
   });
 });
 
-describe("buildQuickJumpRoots & helpers", () => {
+describe("buildQuickJumpRoots, recent labels, & helpers", () => {
+  it("formats recent parent labels cleanly without ambiguous lone leaf names", () => {
+    expect(formatRecentRootLabel("C:\\work", "C:\\Users\\K")).toBe("C:\\work");
+    expect(formatRecentRootLabel("C:\\Users\\K\\AppData\\Local", "C:\\Users\\K")).toBe(
+      "~\\AppData\\Local",
+    );
+    expect(formatRecentRootLabel("C:\\Users\\K\\AppData\\Local", null)).toBe("AppData\\Local");
+    expect(formatRecentRootLabel("C:\\Users\\K\\Work\\Game\\temp", "C:\\Users\\K")).toBe(
+      "~\\...\\Game\\temp",
+    );
+    expect(formatRecentRootLabel("/srv/apps/web", "/home/dev")).toBe("apps/web");
+  });
+
   it("deduplicates Windows roots case-insensitively and adds drive roots + recent parents", () => {
     const isWindows = detectHostWindowsStyle("C:\\work", "C:\\Users\\K", [
       "C:\\work\\paseo-go",
       "c:\\work\\CardGame",
+      "C:\\Users\\K\\AppData\\Local\\Temp",
       "G:\\Projects\\Demo",
     ]);
     expect(isWindows).toBe(true);
     const roots = buildQuickJumpRoots({
       currentDir: "C:\\work",
       homeDir: "C:\\Users\\K",
-      recommendedPaths: ["C:\\work\\paseo-go", "c:\\work\\CardGame", "G:\\Projects\\Demo"],
+      recommendedPaths: [
+        "C:\\work\\paseo-go",
+        "c:\\work\\CardGame",
+        "C:\\Users\\K\\AppData\\Local\\Temp",
+        "G:\\Projects\\Demo",
+      ],
       isWindows,
     });
-    expect(roots.map((item) => item.path)).toEqual([
-      "C:\\Users\\K",
-      "C:\\",
-      "D:\\",
-      "E:\\",
-      "F:\\",
-      "G:\\",
-      "C:\\work",
-      "G:\\Projects",
+    expect(roots.map((item) => ({ label: item.label, path: item.path }))).toEqual([
+      { label: "Home", path: "C:\\Users\\K" },
+      { label: "C:\\", path: "C:\\" },
+      { label: "D:\\", path: "D:\\" },
+      { label: "E:\\", path: "E:\\" },
+      { label: "F:\\", path: "F:\\" },
+      { label: "G:\\", path: "G:\\" },
+      { label: "C:\\work", path: "C:\\work" },
+      { label: "~\\AppData\\Local", path: "C:\\Users\\K\\AppData\\Local" },
+      { label: "G:\\Projects", path: "G:\\Projects" },
     ]);
     expect(pathComparisonKey("C:\\work")).toBe(pathComparisonKey("c:\\work\\"));
+  });
+
+  it("detects path containment for undo navigation", () => {
+    expect(isPathInsideOrEqual("C:\\work\\demo", "C:\\work\\demo")).toBe(true);
+    expect(isPathInsideOrEqual("c:\\work\\demo\\sub", "C:\\work\\demo")).toBe(true);
+    expect(isPathInsideOrEqual("C:\\work\\demo2", "C:\\work\\demo")).toBe(false);
+    expect(isPathInsideOrEqual("/home/dev/demo/sub", "/home/dev/demo")).toBe(true);
+    expect(isPathInsideOrEqual("/home/dev/demo2", "/home/dev/demo")).toBe(false);
   });
 
   it("detects direct paths vs plain folder filter terms", () => {

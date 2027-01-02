@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView as RNScrollView, Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
+import { useQueryClient } from "@tanstack/react-query";
 import ArrowUp from "lucide-react-native/icons/arrow-up";
+import Check from "lucide-react-native/icons/check";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CornerDownRight from "lucide-react-native/icons/corner-down-right";
 import Folder from "lucide-react-native/icons/folder";
+import FolderPlus from "lucide-react-native/icons/folder-plus";
 import HardDrive from "lucide-react-native/icons/hard-drive";
 import House from "lucide-react-native/icons/house";
+import Pencil from "lucide-react-native/icons/pencil";
 import Search from "lucide-react-native/icons/search";
+import Undo2 from "lucide-react-native/icons/undo-2";
+import X from "lucide-react-native/icons/x";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
 import { FormTextInput } from "@/components/ui/form-field";
@@ -16,6 +22,7 @@ import { PressHighlight } from "@/components/ui/press-highlight";
 import { ScrollView } from "@/components/ui/scroll-view";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { useHostQuery } from "@/data/host-query";
+import { useHostRuntimeClient, useHostRuntimeIsConnected } from "@/runtime/host-runtime";
 import { settingsStyles } from "@/styles/settings";
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 import { shortenPath } from "@/utils/shorten-path";
@@ -27,13 +34,16 @@ import {
   detectHostWindowsStyle,
   filterDirectoryBrowserEntries,
   isDirectPathInput,
+  isPathInsideOrEqual,
   normalizeBrowsePath,
   pathComparisonKey,
+  resolveChildDirectoryPath,
+  type CreatedFolderRecord,
   type DirectoryBreadcrumb,
   type DirectoryBrowserEntry,
   type DirectoryQuickJumpRoot,
 } from "./directory-browser-model";
-import { parentDirectory } from "./options";
+import { parentDirectory, validateNewFolderName } from "./options";
 
 const SNAP_POINTS = ["90%"];
 const DESKTOP_HEIGHT = 560;
@@ -43,6 +53,10 @@ const ThemedSearch = withUnistyles(Search);
 const ThemedFolder = withUnistyles(Folder);
 const ThemedChevronRight = withUnistyles(ChevronRight);
 const ThemedCornerDownRight = withUnistyles(CornerDownRight);
+const ThemedPencil = withUnistyles(Pencil);
+const ThemedCheck = withUnistyles(Check);
+const ThemedX = withUnistyles(X);
+const ThemedUndo = withUnistyles(Undo2);
 const ThemedSpinner = withUnistyles(LoadingSpinner, (theme: Theme) => ({
   color: theme.colors.foregroundMuted,
 }));
@@ -172,6 +186,307 @@ function QuickJumpChip({
   );
 }
 
+function AddressBar({
+  currentDir,
+  breadcrumbs,
+  parentDir,
+  canCreateFolder,
+  creatingOpen,
+  onGoUp,
+  onNavigate,
+  onToggleCreateFolder,
+  testID,
+}: {
+  currentDir: string;
+  breadcrumbs: readonly DirectoryBreadcrumb[];
+  parentDir: string | null;
+  canCreateFolder: boolean;
+  creatingOpen: boolean;
+  onGoUp: () => void;
+  onNavigate: (path: string) => void;
+  onToggleCreateFolder: () => void;
+  testID: string;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(currentDir);
+  const [editKey, setEditKey] = useState(0);
+
+  const startEditing = useCallback(() => {
+    setDraft(currentDir);
+    setEditKey((key) => key + 1);
+    setEditing(true);
+  }, [currentDir]);
+
+  const cancelEditing = useCallback(() => {
+    setEditing(false);
+  }, []);
+
+  const commitEditing = useCallback(() => {
+    const trimmed = draft.trim();
+    setEditing(false);
+    if (trimmed) onNavigate(trimmed);
+  }, [draft, onNavigate]);
+
+  // Leave edit mode automatically if navigation occurred via chips or other controls.
+  useEffect(() => {
+    setEditing(false);
+  }, [currentDir]);
+
+  const upButtonStyle = useMemo(
+    () => [styles.barIconButton, !parentDir && styles.barIconButtonDisabled],
+    [parentDir],
+  );
+  const createButtonStyle = useMemo(
+    () => [
+      styles.barIconButton,
+      creatingOpen && styles.barIconButtonActive,
+      !canCreateFolder && styles.barIconButtonDisabled,
+    ],
+    [canCreateFolder, creatingOpen],
+  );
+
+  return (
+    <View style={styles.breadcrumbBar}>
+      <PressHighlight
+        onPress={onGoUp}
+        disabled={!parentDir}
+        accessibilityRole="button"
+        accessibilityLabel="Parent folder"
+        style={upButtonStyle}
+        highlightStyle={styles.folderRowActive}
+        testID={`${testID}-up`}
+      >
+        <ArrowUp
+          size={15}
+          color={parentDir ? styles.barIcon.color : styles.barIconDisabled.color}
+        />
+      </PressHighlight>
+
+      {editing ? (
+        <View style={styles.addressEditWrap}>
+          <View style={styles.addressEditInput}>
+            <FormTextInput
+              key={editKey}
+              size="sm"
+              initialValue={draft}
+              onChangeText={setDraft}
+              onSubmitEditing={commitEditing}
+              placeholder="Enter folder path"
+              accessibilityLabel="Folder path"
+              autoFocus
+              selectTextOnFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="go"
+              testID={`${testID}-address-input`}
+            />
+          </View>
+          <PressHighlight
+            onPress={commitEditing}
+            accessibilityRole="button"
+            accessibilityLabel="Go to path"
+            style={styles.barIconButton}
+            highlightStyle={styles.folderRowActive}
+            testID={`${testID}-address-commit`}
+          >
+            <ThemedCheck size={15} uniProps={accentColor} />
+          </PressHighlight>
+          <PressHighlight
+            onPress={cancelEditing}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel path edit"
+            style={styles.barIconButton}
+            highlightStyle={styles.folderRowActive}
+            testID={`${testID}-address-cancel`}
+          >
+            <ThemedX size={15} uniProps={mutedColor} />
+          </PressHighlight>
+        </View>
+      ) : (
+        <View style={styles.addressBox}>
+          <RNScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.breadcrumbScroller}
+            contentContainerStyle={styles.breadcrumbScroll}
+            keyboardShouldPersistTaps="always"
+          >
+            {breadcrumbs.map((crumb, index) => (
+              <BreadcrumbItemView
+                key={crumb.path}
+                crumb={crumb}
+                index={index}
+                isLast={index === breadcrumbs.length - 1}
+                onNavigate={onNavigate}
+              />
+            ))}
+            <PressHighlight
+              onPress={startEditing}
+              accessibilityRole="button"
+              accessibilityLabel="Edit folder path"
+              style={styles.addressSpacer}
+              highlightStyle={styles.folderRowActive}
+              testID={`${testID}-address-spacer`}
+            >
+              <View style={styles.addressSpacerFill} />
+            </PressHighlight>
+          </RNScrollView>
+          <PressHighlight
+            onPress={startEditing}
+            accessibilityRole="button"
+            accessibilityLabel="Edit folder path"
+            style={styles.addressEditButton}
+            highlightStyle={styles.folderRowActive}
+            testID={`${testID}-address-edit`}
+          >
+            <ThemedPencil size={13} uniProps={mutedColor} />
+          </PressHighlight>
+        </View>
+      )}
+
+      <PressHighlight
+        onPress={onToggleCreateFolder}
+        disabled={!canCreateFolder}
+        accessibilityRole="button"
+        accessibilityLabel="New folder"
+        style={createButtonStyle}
+        highlightStyle={styles.folderRowActive}
+        testID={`${testID}-new-folder-toggle`}
+      >
+        <FolderPlus
+          size={15}
+          color={creatingOpen ? styles.barIconActive.color : styles.barIcon.color}
+        />
+      </PressHighlight>
+    </View>
+  );
+}
+
+function NewFolderInlineBar({
+  busy,
+  error,
+  onCreate,
+  onCancel,
+  testID,
+}: {
+  busy: boolean;
+  error: string | null;
+  onCreate: (name: string) => void;
+  onCancel: () => void;
+  testID: string;
+}) {
+  const [name, setName] = useState("");
+  const trimmed = name.trim();
+  const validationError = trimmed ? validateNewFolderName(name) : null;
+  const canSubmit = Boolean(trimmed) && !validationError && !busy;
+  const displayError = validationError ?? error;
+
+  const handleSubmit = useCallback(() => {
+    if (canSubmit) onCreate(trimmed);
+  }, [canSubmit, onCreate, trimmed]);
+
+  const confirmStyle = useMemo(
+    () => [styles.barIconButton, !canSubmit && styles.barIconButtonDisabled],
+    [canSubmit],
+  );
+
+  return (
+    <View style={[settingsStyles.card, styles.inlineActionCard]} testID={`${testID}-new-folder`}>
+      <View style={styles.inlineActionRow}>
+        <View style={styles.addressEditInput}>
+          <FormTextInput
+            size="sm"
+            initialValue=""
+            onChangeText={setName}
+            onSubmitEditing={handleSubmit}
+            placeholder="New folder name"
+            accessibilityLabel="New folder name"
+            autoFocus
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+            invalid={Boolean(displayError)}
+            returnKeyType="done"
+            testID={`${testID}-new-folder-input`}
+          />
+        </View>
+        <PressHighlight
+          onPress={handleSubmit}
+          disabled={!canSubmit}
+          accessibilityRole="button"
+          accessibilityLabel="Create folder"
+          style={confirmStyle}
+          highlightStyle={styles.folderRowActive}
+          testID={`${testID}-new-folder-submit`}
+        >
+          {busy ? <ThemedSpinner size={14} /> : <ThemedCheck size={15} uniProps={accentColor} />}
+        </PressHighlight>
+        <PressHighlight
+          onPress={onCancel}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel new folder"
+          style={styles.barIconButton}
+          highlightStyle={styles.folderRowActive}
+          testID={`${testID}-new-folder-cancel`}
+        >
+          <ThemedX size={15} uniProps={mutedColor} />
+        </PressHighlight>
+      </View>
+      {displayError ? (
+        <Text style={styles.inlineError} testID={`${testID}-new-folder-error`}>
+          {displayError}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function UndoCreatedFolderBar({
+  createdCount,
+  latest,
+  busy,
+  error,
+  onUndo,
+  testID,
+}: {
+  createdCount: number;
+  latest: CreatedFolderRecord;
+  busy: boolean;
+  error: string | null;
+  onUndo: () => void;
+  testID: string;
+}) {
+  const countSuffix = createdCount > 1 ? ` (${createdCount})` : "";
+  return (
+    <View style={[settingsStyles.card, styles.undoCard]} testID={`${testID}-undo-bar`}>
+      <View style={styles.undoRow}>
+        <Text style={styles.undoLabel} numberOfLines={1} ellipsizeMode="middle">
+          Created {latest.name}
+          {countSuffix}
+        </Text>
+        <PressHighlight
+          onPress={onUndo}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={`Undo creating ${latest.name}`}
+          style={styles.undoButton}
+          highlightStyle={styles.folderRowActive}
+          testID={`${testID}-undo-button`}
+        >
+          {busy ? <ThemedSpinner size={13} /> : <ThemedUndo size={13} uniProps={accentColor} />}
+          <Text style={styles.undoButtonText}>Undo</Text>
+        </PressHighlight>
+      </View>
+      {error ? (
+        <Text style={styles.inlineError} testID={`${testID}-undo-error`}>
+          {error}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 function DirectoryBrowserListBody({
   isLoading,
   errorMessage,
@@ -239,8 +554,6 @@ function useDirectoryBrowserQueries(input: {
   currentDir: string;
 }) {
   const { visible, hostId, currentDir } = input;
-  // Resolve the host's real home path once per host so `~` expands into real breadcrumbs
-  // and lets the user step Up to parent directories even when the host has no projects yet.
   const homeQuery = useHostQuery({
     serverId: hostId,
     queryKey: ["directory-browser-home", hostId],
@@ -285,6 +598,137 @@ function useDirectoryBrowserQueries(input: {
   return { homeDir: homeQuery.data ?? null, childrenQuery };
 }
 
+function useFolderMutations(input: {
+  visible: boolean;
+  hostId: string | null;
+  currentDir: string;
+  onNavigate: (path: string) => void;
+}) {
+  const { visible, hostId, currentDir, onNavigate } = input;
+  const client = useHostRuntimeClient(hostId ?? "");
+  const isConnected = useHostRuntimeIsConnected(hostId ?? "");
+  const queryClient = useQueryClient();
+
+  const [creatingOpen, setCreatingOpen] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createdStack, setCreatedStack] = useState<CreatedFolderRecord[]>([]);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setCreatingOpen(false);
+    setCreateError(null);
+    setCreatedStack([]);
+    setUndoError(null);
+  }, [visible, hostId]);
+
+  const toggleCreate = useCallback(() => {
+    setCreateError(null);
+    setCreatingOpen((open) => !open);
+  }, []);
+
+  const closeCreate = useCallback(() => {
+    setCreateError(null);
+    setCreatingOpen(false);
+  }, []);
+
+  const createFolder = useCallback(
+    async (name: string) => {
+      if (!client || !isConnected) {
+        setCreateError("Host is offline");
+        return;
+      }
+      setCreateBusy(true);
+      setCreateError(null);
+      try {
+        const result = await client.createFileEntry({
+          cwd: currentDir,
+          parentPath: ".",
+          name,
+          kind: "directory",
+        });
+        if (!result.success || !result.path) {
+          setCreateError(result.error ?? "Unable to create folder");
+          return;
+        }
+        const fullPath = resolveChildDirectoryPath(currentDir, result.path);
+        const record: CreatedFolderRecord = {
+          parentDir: currentDir,
+          relativePath: result.path,
+          fullPath,
+          name,
+        };
+        setCreatedStack((stack) => [...stack, record]);
+        setUndoError(null);
+        setCreatingOpen(false);
+        await queryClient.invalidateQueries({
+          queryKey: ["directory-browser-children", hostId, currentDir],
+        });
+        onNavigate(fullPath);
+      } catch (error) {
+        setCreateError(error instanceof Error ? error.message : "Unable to create folder");
+      } finally {
+        setCreateBusy(false);
+      }
+    },
+    [client, currentDir, hostId, isConnected, onNavigate, queryClient],
+  );
+
+  const undoLatest = useCallback(async () => {
+    const latest = createdStack[createdStack.length - 1];
+    if (!latest) return;
+    if (!client || !isConnected) {
+      setUndoError("Host is offline");
+      return;
+    }
+    setUndoBusy(true);
+    setUndoError(null);
+    try {
+      // Safety guard: only delete a session-created folder if it is still completely empty.
+      const listing = await client.listDirectory(latest.parentDir, latest.relativePath);
+      if (listing.entries.length > 0) {
+        setUndoError("Cannot undo: folder is no longer empty");
+        return;
+      }
+      const deleted = await client.deleteFileEntry({
+        cwd: latest.parentDir,
+        path: latest.relativePath,
+      });
+      if (!deleted.success) {
+        setUndoError(deleted.error ?? "Unable to remove folder");
+        return;
+      }
+      setCreatedStack((stack) => stack.slice(0, -1));
+      await queryClient.invalidateQueries({
+        queryKey: ["directory-browser-children", hostId, latest.parentDir],
+      });
+      if (isPathInsideOrEqual(currentDir, latest.fullPath)) {
+        onNavigate(latest.parentDir);
+      }
+    } catch (error) {
+      setUndoError(error instanceof Error ? error.message : "Unable to undo folder creation");
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [client, createdStack, currentDir, hostId, isConnected, onNavigate, queryClient]);
+
+  return {
+    canCreateFolder: Boolean(client && isConnected),
+    creatingOpen,
+    createBusy,
+    createError,
+    createdStack,
+    undoBusy,
+    undoError,
+    toggleCreate,
+    closeCreate,
+    createFolder,
+    undoLatest,
+  };
+}
+
 export function DirectoryBrowserSheet({
   visible,
   hostId,
@@ -301,7 +745,6 @@ export function DirectoryBrowserSheet({
   const [filterText, setFilterText] = useState("");
   const [inputResetKey, setInputResetKey] = useState(0);
 
-  // Re-seed whenever the sheet opens on a (possibly new) starting folder or host.
   useEffect(() => {
     if (!visible) return;
     setCurrentDir(normalizeBrowsePath(initialPath));
@@ -323,6 +766,17 @@ export function DirectoryBrowserSheet({
     setInputResetKey((key) => key + 1);
   }, []);
 
+  const mutations = useFolderMutations({ visible, hostId, currentDir, onNavigate: navigateTo });
+  const handleCreateFolder = useCallback(
+    (name: string) => {
+      void mutations.createFolder(name);
+    },
+    [mutations],
+  );
+  const handleUndoLatest = useCallback(() => {
+    void mutations.undoLatest();
+  }, [mutations]);
+
   const parentDir = useMemo(
     () => browserParentDirectory(currentDir, homeDir),
     [currentDir, homeDir],
@@ -337,13 +791,7 @@ export function DirectoryBrowserSheet({
     [currentDir, homeDir, recommendedPaths],
   );
   const quickRoots = useMemo(
-    () =>
-      buildQuickJumpRoots({
-        currentDir,
-        homeDir,
-        recommendedPaths,
-        isWindows,
-      }),
+    () => buildQuickJumpRoots({ currentDir, homeDir, recommendedPaths, isWindows }),
     [currentDir, homeDir, isWindows, recommendedPaths],
   );
 
@@ -373,15 +821,9 @@ export function DirectoryBrowserSheet({
   const errorMessage =
     childrenQuery.data?.error ?? (childrenQuery.isError ? "Unable to list folders" : null);
   const isLoading = childrenQuery.isPending && !childrenQuery.data && !errorMessage;
+  const latestCreated = mutations.createdStack[mutations.createdStack.length - 1] ?? null;
 
-  const header = useMemo(
-    () => ({
-      title,
-      titleTestID: `${testID}-title`,
-    }),
-    [testID, title],
-  );
-
+  const header = useMemo(() => ({ title, titleTestID: `${testID}-title` }), [testID, title]);
   const footer = useMemo(
     () => (
       <View style={isCompact ? styles.footerCompact : styles.footerWide}>
@@ -405,11 +847,6 @@ export function DirectoryBrowserSheet({
     ),
     [confirmLabel, currentDir, handleConfirm, isCompact, testID],
   );
-
-  const upButtonStyle = useMemo(
-    () => [styles.upButton, !parentDir && styles.upButtonDisabled],
-    [parentDir],
-  );
   const directJumpStyle = useMemo(() => [settingsStyles.card, styles.directJumpRow], []);
 
   return (
@@ -425,41 +862,39 @@ export function DirectoryBrowserSheet({
       contentStyle={styles.content}
       testID={testID}
     >
-      {/* Breadcrumb bar + Up button */}
-      <View style={styles.breadcrumbBar}>
-        <PressHighlight
-          onPress={handleGoUp}
-          disabled={!parentDir}
-          accessibilityRole="button"
-          accessibilityLabel="Parent folder"
-          style={upButtonStyle}
-          highlightStyle={styles.folderRowActive}
-          testID={`${testID}-up`}
-        >
-          <ArrowUp
-            size={15}
-            color={parentDir ? styles.upIcon.color : styles.upIconDisabled.color}
-          />
-        </PressHighlight>
-        <RNScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.breadcrumbScroll}
-          keyboardShouldPersistTaps="always"
-        >
-          {breadcrumbs.map((crumb, index) => (
-            <BreadcrumbItemView
-              key={crumb.path}
-              crumb={crumb}
-              index={index}
-              isLast={index === breadcrumbs.length - 1}
-              onNavigate={navigateTo}
-            />
-          ))}
-        </RNScrollView>
-      </View>
+      <AddressBar
+        currentDir={currentDir}
+        breadcrumbs={breadcrumbs}
+        parentDir={parentDir}
+        canCreateFolder={mutations.canCreateFolder}
+        creatingOpen={mutations.creatingOpen}
+        onGoUp={handleGoUp}
+        onNavigate={navigateTo}
+        onToggleCreateFolder={mutations.toggleCreate}
+        testID={testID}
+      />
 
-      {/* Quick-jump roots: Home, Windows drives / POSIX root, recent project parents */}
+      {mutations.creatingOpen ? (
+        <NewFolderInlineBar
+          busy={mutations.createBusy}
+          error={mutations.createError}
+          onCreate={handleCreateFolder}
+          onCancel={mutations.closeCreate}
+          testID={testID}
+        />
+      ) : null}
+
+      {latestCreated ? (
+        <UndoCreatedFolderBar
+          createdCount={mutations.createdStack.length}
+          latest={latestCreated}
+          busy={mutations.undoBusy}
+          error={mutations.undoError}
+          onUndo={handleUndoLatest}
+          testID={testID}
+        />
+      ) : null}
+
       <RNScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -477,22 +912,20 @@ export function DirectoryBrowserSheet({
         ))}
       </RNScrollView>
 
-      {/* Filter current folder OR jump directly to a typed/pasted path */}
       <FormTextInput
         key={inputResetKey}
         initialValue=""
         onChangeText={setFilterText}
         onSubmitEditing={directPathTarget ? handleGoDirectPath : undefined}
         leading={searchIcon}
-        placeholder="Filter folders or enter a path"
-        accessibilityLabel="Filter folders or enter a path"
+        placeholder="Filter subfolders or paste a path"
+        accessibilityLabel="Filter subfolders or paste a path"
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType={directPathTarget ? "go" : "search"}
         testID={`${testID}-filter`}
       />
 
-      {/* Subfolder list */}
       <View style={styles.listFrame}>
         {directPathTarget ? (
           <PressHighlight
@@ -533,7 +966,7 @@ const styles = StyleSheet.create((theme) => ({
     gap: theme.spacing[2],
     minHeight: 36,
   },
-  upButton: {
+  barIconButton: {
     width: 34,
     height: 34,
     borderRadius: theme.borderRadius.md,
@@ -544,25 +977,49 @@ const styles = StyleSheet.create((theme) => ({
     justifyContent: "center",
     flexShrink: 0,
   },
-  upButtonDisabled: {
+  barIconButtonActive: {
+    borderColor: theme.colors.accent,
+    backgroundColor: theme.colors.surface2,
+  },
+  barIconButtonDisabled: {
     opacity: 0.4,
   },
-  upIcon: {
+  barIcon: {
     color: theme.colors.foreground,
   },
-  upIconDisabled: {
+  barIconActive: {
+    color: theme.colors.accent,
+  },
+  barIconDisabled: {
     color: theme.colors.foregroundMuted,
   },
-  breadcrumbScroll: {
+  addressBox: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 34,
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
-    paddingRight: theme.spacing[2],
+    borderRadius: theme.borderRadius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    paddingLeft: theme.spacing[1.5],
+    paddingRight: theme.spacing[1],
+  },
+  breadcrumbScroller: {
+    flex: 1,
+    minWidth: 0,
+  },
+  breadcrumbScroll: {
+    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[0.5],
   },
   breadcrumbItem: {
     flexDirection: "row",
     alignItems: "center",
-    gap: theme.spacing[1],
+    gap: theme.spacing[0.5],
   },
   crumbButton: {
     paddingHorizontal: theme.spacing[1.5],
@@ -576,6 +1033,76 @@ const styles = StyleSheet.create((theme) => ({
   crumbTextActive: {
     color: theme.colors.foreground,
     fontWeight: theme.fontWeight.semibold,
+  },
+  addressSpacer: {
+    flexGrow: 1,
+    minWidth: 24,
+    height: 28,
+    borderRadius: theme.borderRadius.sm,
+  },
+  addressSpacerFill: {
+    flex: 1,
+  },
+  addressEditButton: {
+    width: 26,
+    height: 26,
+    borderRadius: theme.borderRadius.sm,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  addressEditWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+  },
+  addressEditInput: {
+    flex: 1,
+    minWidth: 0,
+  },
+  inlineActionCard: {
+    padding: theme.spacing[2],
+    gap: theme.spacing[1.5],
+  },
+  inlineActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1.5],
+  },
+  inlineError: {
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.destructive,
+  },
+  undoCard: {
+    paddingHorizontal: theme.spacing[3],
+    paddingVertical: theme.spacing[2],
+    gap: theme.spacing[1],
+  },
+  undoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: theme.spacing[2],
+  },
+  undoLabel: {
+    flex: 1,
+    fontSize: theme.fontSize.sm,
+    color: theme.colors.foregroundMuted,
+  },
+  undoButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: theme.spacing[1],
+    paddingHorizontal: theme.spacing[2],
+    paddingVertical: theme.spacing[1],
+    borderRadius: theme.borderRadius.sm,
+  },
+  undoButtonText: {
+    fontSize: theme.fontSize.sm,
+    fontWeight: theme.fontWeight.medium,
+    color: theme.colors.accent,
   },
   quickStrip: {
     flexGrow: 0,

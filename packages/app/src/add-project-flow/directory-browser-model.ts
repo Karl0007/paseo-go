@@ -21,14 +21,26 @@ export interface RawDirectorySuggestionEntry {
   kind: "file" | "directory";
 }
 
+export interface CreatedFolderRecord {
+  parentDir: string;
+  relativePath: string;
+  fullPath: string;
+  name: string;
+}
+
 const STANDARD_WINDOWS_DRIVES = ["C", "D", "E", "F"] as const;
 const MAX_RECENT_QUICK_JUMPS = 5;
+const HIDDEN_WINDOWS_ROOT_FOLDERS = new Set(["system volume information"]);
 
 export function isWindowsPath(value: string): boolean {
   const trimmed = value.trim();
   if (/^[A-Za-z]:([\\/]|$)/u.test(trimmed)) return true;
   if (trimmed.startsWith("\\\\")) return true;
   return trimmed.includes("\\") && !trimmed.startsWith("/");
+}
+
+export function isWindowsDriveRoot(value: string): boolean {
+  return /^[A-Za-z]:\\$/u.test(normalizeBrowsePath(value));
 }
 
 export function isAbsoluteDirectoryPath(value: string): boolean {
@@ -88,6 +100,16 @@ export function pathComparisonKey(value: string): string {
   return isWindowsPath(normalized) ? normalized.toLowerCase() : normalized;
 }
 
+/** True when `candidate` is the same folder as `target` or nested anywhere inside `target`. */
+export function isPathInsideOrEqual(candidate: string, target: string): boolean {
+  const candidateKey = pathComparisonKey(candidate);
+  const targetKey = pathComparisonKey(target);
+  if (candidateKey === targetKey) return true;
+  const separator = isWindowsPath(targetKey) ? "\\" : "/";
+  const prefix = targetKey.endsWith(separator) ? targetKey : `${targetKey}${separator}`;
+  return candidateKey.startsWith(prefix);
+}
+
 export function resolveChildDirectoryPath(currentDir: string, entryPath: string): string {
   const trimmed = entryPath.trim();
   if (isAbsoluteDirectoryPath(trimmed)) {
@@ -97,6 +119,11 @@ export function resolveChildDirectoryPath(currentDir: string, entryPath: string)
   const cleanedChild = trimmed.replace(/^[\\/]+|[\\/]+$/gu, "");
   if (!cleanedChild || cleanedChild === ".") return normalizedCurrent;
   return normalizeBrowsePath(joinDirectoryPath(normalizedCurrent, cleanedChild));
+}
+
+function shouldHideSystemFolder(currentDir: string, name: string): boolean {
+  if (!isWindowsDriveRoot(currentDir)) return false;
+  return name.startsWith("$") || HIDDEN_WINDOWS_ROOT_FOLDERS.has(name.toLowerCase());
 }
 
 export function buildDirectoryBrowserEntries(
@@ -114,7 +141,7 @@ export function buildDirectoryBrowserEntries(
     if (key === currentKey || seen.has(key)) continue;
     seen.add(key);
     const name = pathBaseName(fullPath);
-    if (!name) continue;
+    if (!name || shouldHideSystemFolder(currentDir, name)) continue;
     result.push({ name, path: fullPath });
   }
 
@@ -199,6 +226,42 @@ export function detectHostWindowsStyle(
   return recommendedPaths.some((item) => isWindowsPath(item));
 }
 
+/**
+ * Formats a recent project parent path for a quick-jump chip so it stays readable
+ * and unambiguous (e.g. `C:\work`, `~\AppData\Local`, `dev/projects`).
+ */
+export function formatRecentRootLabel(dirPath: string, homeDir: string | null): string {
+  const normalized = normalizeBrowsePath(dirPath);
+  if (homeDir) {
+    const normalizedHome = normalizeBrowsePath(homeDir);
+    if (
+      isPathInsideOrEqual(normalized, normalizedHome) &&
+      pathComparisonKey(normalized) !== pathComparisonKey(normalizedHome)
+    ) {
+      const separator = isWindowsPath(normalized) ? "\\" : "/";
+      const rel = normalized.slice(normalizedHome.length).replace(/^[\\/]+/u, "");
+      const relParts = rel.split(/[\\/]+/u).filter(Boolean);
+      if (relParts.length <= 2) return `~${separator}${relParts.join(separator)}`;
+      return `~${separator}...${separator}${relParts.slice(-2).join(separator)}`;
+    }
+  }
+
+  const driveMatch = normalized.match(/^([A-Za-z]):\\(.*)$/u);
+  if (driveMatch) {
+    const parts = driveMatch[2].split("\\").filter(Boolean);
+    if (parts.length <= 1) return normalized;
+    return parts.slice(-2).join("\\");
+  }
+
+  if (normalized.startsWith("/")) {
+    const parts = normalized.slice(1).split("/").filter(Boolean);
+    if (parts.length <= 1) return normalized;
+    return parts.slice(-2).join("/");
+  }
+
+  return pathBaseName(normalized) || normalized;
+}
+
 export function buildQuickJumpRoots(input: {
   currentDir: string;
   homeDir: string | null;
@@ -240,9 +303,8 @@ export function buildQuickJumpRoots(input: {
     const normalizedParent = normalizeBrowsePath(parent);
     const key = pathComparisonKey(normalizedParent);
     if (seen.has(key)) continue;
-    const base = pathBaseName(normalizedParent);
     pushRoot({
-      label: base || normalizedParent,
+      label: formatRecentRootLabel(normalizedParent, input.homeDir),
       path: normalizedParent,
       kind: "recent",
     });
