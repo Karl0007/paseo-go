@@ -6,7 +6,7 @@ import ChevronRight from "lucide-react-native/icons/chevron-right";
 import CornerDownRight from "lucide-react-native/icons/corner-down-right";
 import Folder from "lucide-react-native/icons/folder";
 import HardDrive from "lucide-react-native/icons/hard-drive";
-import Home from "lucide-react-native/icons/home";
+import House from "lucide-react-native/icons/house";
 import Search from "lucide-react-native/icons/search";
 import { AdaptiveModalSheet } from "@/components/adaptive-modal-sheet";
 import { Button } from "@/components/ui/button";
@@ -134,7 +134,7 @@ function QuickJumpIcon({
   active: boolean;
 }) {
   const color = active ? styles.quickChipTextActive.color : styles.quickChipText.color;
-  if (kind === "home") return <Home size={12} color={color} />;
+  if (kind === "home") return <House size={12} color={color} />;
   if (kind === "drive") return <HardDrive size={12} color={color} />;
   return null;
 }
